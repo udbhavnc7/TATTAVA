@@ -80,6 +80,11 @@ Powered by Retrieval-Augmented Generation (RAG) and Gemini AI, Tattva transforms
 
 ---
 
+### Testing mock paper assembly
+
+Run `npx tsx --test src/server/mockPaper.test.ts` after installing dependencies.
+The tests use in-memory questions and require no API key or database.
+
 ## 🛠️ Tech Stack
 
 - **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, Lucide Icons, Framer Motion
