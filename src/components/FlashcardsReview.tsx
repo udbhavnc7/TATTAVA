@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Brain, Star, CheckCircle, RefreshCw, HelpCircle, Layers, ArrowRight, FileSpreadsheet } from 'lucide-react';
 import { Subject, Flashcard, Topic } from '../types';
 import { exportFlashcardsToAnkiCSV } from '../utils/exportManager';
@@ -21,6 +21,11 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
   const [isFlipped, setIsFlipped] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
 
+  const [ratingStatus, setRatingStatus] = useState<'idle' | 'saving' | 'error'>('idle');
+  const deckRequest = useRef<AbortController | null>(null);
+  const ratingPending = useRef(false);
+  const advanceTimer = useRef<number | undefined>(undefined);
+
   // Stats
   const [showSummary, setShowSummary] = useState(false);
 
@@ -35,19 +40,34 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
   const [aiErrorMessage, setAiErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    deckRequest.current = controller;
+    ratingPending.current = false;
+    setRatingStatus('idle');
+    setFlashcards([]);
+    setReviewQueue([]);
+    setShowSummary(false);
+    setReviewedCount(0);
     if (selectedSubject) {
-      fetchFlashcards();
-      fetchTopics();
+      fetchFlashcards(controller.signal);
+      fetchTopics(controller.signal);
+    } else {
+      setLoading(false);
     }
-  }, [selectedSubject, activeTopicId]);
+    return () => {
+      controller.abort();
+      window.clearTimeout(advanceTimer.current);
+    };
+  }, [selectedSubject?.id, activeTopicId]);
 
-  const fetchFlashcards = async () => {
-    if (!selectedSubject) return;
+  const fetchFlashcards = async (signal = deckRequest.current?.signal) => {
+    if (!selectedSubject || !signal || signal.aborted) return;
     setLoading(true);
     try {
       const topicParam = activeTopicId !== 'all' ? `&topicId=${activeTopicId}` : '';
-      const res = await fetch(`/api/flashcards?subjectId=${selectedSubject.id}${topicParam}`);
+      const res = await fetch(`/api/flashcards?subjectId=${selectedSubject.id}${topicParam}`, { signal });
       const data: Flashcard[] = await res.json();
+      if (signal.aborted) return;
       setFlashcards(data);
       
       // Filter for due cards: next_review_at is in the past, or repetitions = 0
@@ -57,28 +77,30 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
       });
       setReviewQueue(due);
       setCurrentIndex(0);
+      setReviewedCount(0);
       setIsFlipped(false);
       setShowSummary(false);
     } catch (e) {
-      console.error(e);
+      if (!signal.aborted) console.error(e);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 
-  const fetchTopics = async () => {
+  const fetchTopics = async (signal: AbortSignal) => {
     if (!selectedSubject) return;
     try {
       // Scope topics to the selected subject's modules to prevent cross-subject
       // deck contamination (wrong-subject cards were being added previously).
-      const modRes = await fetch(`/api/modules?subjectId=${selectedSubject.id}`);
+      const modRes = await fetch(`/api/modules?subjectId=${selectedSubject.id}`, { signal });
       const modules = await modRes.json();
       const topicPromises = modules.map((m: any) =>
-        fetch(`/api/topics?moduleId=${m.id}`).then((r) => r.json())
+        fetch(`/api/topics?moduleId=${m.id}`, { signal }).then((r) => r.json())
       );
       const topicArrays = await Promise.all(topicPromises);
-      setTopics(topicArrays.flat());
+      if (!signal.aborted) setTopics(topicArrays.flat());
     } catch (e) {
+      if (signal.aborted) return;
       console.error(e);
       setTopics([]);
     }
@@ -87,6 +109,7 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
   const handleAddCard = async (e: React.FormEvent) => {
     e.preventDefault();
     if (activeTopicId === 'all' || !newQuestion || !newAnswer) return;
+    const signal = deckRequest.current?.signal;
     setAddingCard(true);
     try {
       const res = await fetch('/api/flashcards', {
@@ -101,7 +124,7 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
       if (res.ok) {
         setNewQuestion('');
         setNewAnswer('');
-        fetchFlashcards();
+        fetchFlashcards(signal);
       }
     } catch (e) {
       console.error(e);
@@ -112,6 +135,7 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
 
   const handleAIGenerateCards = async () => {
     if (activeTopicId === 'all') return;
+    const signal = deckRequest.current?.signal;
     setGeneratingAI(true);
     setAiSuccessMessage(null);
     setAiErrorMessage(null);
@@ -150,7 +174,7 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
 
       const genData = await resGen.json();
       setAiSuccessMessage(genData.message || "Generated flashcards successfully!");
-      fetchFlashcards();
+      fetchFlashcards(signal);
     } catch (err: any) {
       console.error(err);
       setAiErrorMessage(err.message || "Flashcard generation failed.");
@@ -160,31 +184,37 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
   };
 
   const handleRateCard = async (rating: number) => {
-    if (reviewQueue.length === 0) return;
     const currentCard = reviewQueue[currentIndex];
-    
+    const signal = deckRequest.current?.signal;
+    if (!currentCard || !signal || signal.aborted || ratingPending.current) return;
+    // React can batch input events; lock before issuing the POST, not after rendering.
+    ratingPending.current = true;
+    setRatingStatus('saving');
     try {
       const res = await fetch('/api/flashcards/review', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: currentCard.id,
-          rating
-        })
+        body: JSON.stringify({ id: currentCard.id, rating }),
+        signal
       });
-      if (res.ok) {
+      if (signal.aborted) return;
+      if (!res.ok) throw new Error('Rating was not saved');
+
+      setIsFlipped(false);
+      advanceTimer.current = window.setTimeout(() => {
         setReviewedCount(prev => prev + 1);
-        setIsFlipped(false);
-        setTimeout(() => {
-          if (currentIndex + 1 < reviewQueue.length) {
-            setCurrentIndex(prev => prev + 1);
-          } else {
-            setShowSummary(true);
-          }
-        }, 150);
-      }
-    } catch (e) {
-      console.error(e);
+        if (currentIndex + 1 < reviewQueue.length) {
+          setCurrentIndex(currentIndex + 1);
+        } else {
+          setShowSummary(true);
+        }
+        ratingPending.current = false;
+        setRatingStatus('idle');
+      }, 150);
+    } catch {
+      if (signal.aborted) return;
+      ratingPending.current = false;
+      setRatingStatus('error');
     }
   };
 
@@ -348,7 +378,7 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
                 </p>
               </div>
               <button 
-                onClick={fetchFlashcards}
+                onClick={() => fetchFlashcards()}
                 className="px-5 py-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl text-xs font-mono text-slate-200 transition-colors"
               >
                 Review Decks Again
@@ -373,7 +403,7 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
               
               {/* Flip Card Wrapper */}
               <div 
-                onClick={() => setIsFlipped(!isFlipped)}
+                onClick={() => { if (!ratingPending.current) setIsFlipped(!isFlipped); }}
                 className="w-full max-w-lg h-60 cursor-pointer select-none [perspective:1000px]"
               >
                 <div className={`relative w-full h-full transition-transform duration-500 [transform-style:preserve-3d] ${isFlipped ? '[transform:rotateY(180deg)]' : ''}`}>
@@ -411,6 +441,12 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
 
               {/* Recall SM-2 Rating Controls */}
               <div className="w-full max-w-lg mt-6 space-y-4">
+                {ratingStatus === 'saving' && (
+                  <p role="status" className="text-center text-xs text-slate-400">Saving rating…</p>
+                )}
+                {ratingStatus === 'error' && (
+                  <p role="alert" className="text-center text-xs text-amber-400">Could not save this rating. Try again.</p>
+                )}
                 {isFlipped ? (
                   <div className="space-y-3">
                     <p className="text-center text-[10px] font-mono text-slate-400">Rate your mental recall capability for interval adjustment:</p>
@@ -424,8 +460,9 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
                       ].map(r => (
                         <button
                           key={r.val}
+                          disabled={ratingStatus === 'saving'}
                           onClick={() => handleRateCard(r.val)}
-                          className={`py-2 rounded-xl text-xs font-mono font-bold transition-all flex flex-col items-center justify-center gap-1 leading-none ${r.style}`}
+                          className={`py-2 rounded-xl text-xs font-mono font-bold disabled:opacity-50 transition-all flex flex-col items-center justify-center gap-1 leading-none ${r.style}`}
                         >
                           <span className="text-lg font-bold">{r.val}</span>
                           <span className="text-[8px] font-normal uppercase tracking-wider">{r.label}</span>
@@ -435,6 +472,7 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
                   </div>
                 ) : (
                   <button
+                    disabled={ratingStatus === 'saving'}
                     onClick={() => setIsFlipped(true)}
                     className="w-full py-3 bg-accent-blue hover:bg-accent-blue/80 text-white rounded-xl text-xs font-mono font-bold transition-all flex items-center justify-center gap-2 shadow-lg"
                   >
