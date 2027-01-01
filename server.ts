@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { PDFParse, VerbosityLevel } from 'pdf-parse';
 
 import { db } from './src/server/db.js';
+import { assembleMockPaper, MAX_PAPER_MARKS } from './src/server/mockPaper.js';
 import * as ai from './src/server/gemini.js';
 
 // Setup file upload handling in memory to be lightweight
@@ -618,88 +619,24 @@ app.use(express.json({ limit: '10mb' }));
 
   // Dynamic Exam Mock-Paper Assembly
   app.post('/api/mock-paper', (req, res) => {
-    const { subjectId, totalMarks } = req.body; // e.g., 50 or 100 marks
-    if (!subjectId) {
+    const { subjectId, totalMarks = 50 } = req.body ?? {};
+    if (typeof subjectId !== 'string' || !subjectId.trim()) {
       res.status(400).json({ error: 'subjectId is required' });
       return;
     }
 
-    const marksLimit = Number(totalMarks) || 50;
-
-    // Fetch PYQs for this subject
-    const subjectPYQs = db.getPYQs(subjectId);
-    if (subjectPYQs.length === 0) {
+    const pool = db.getPYQs(subjectId);
+    const paper = assembleMockPaper(subjectId, totalMarks, pool, db.getTopicImportance());
+    if (!paper) {
+      res.status(400).json({ error: `totalMarks must be a whole number between 1 and ${MAX_PAPER_MARKS}.` });
+      return;
+    }
+    if (!pool.length) {
       res.status(404).json({ error: 'No PYQs found to assemble a paper. Upload past papers first!' });
       return;
     }
 
-    // Recalculate and sort topics by frequency/importance
-    const importance = db.getTopicImportance();
-    
-    // Weighted selection: pick PYQs that have matched to higher-importance topics
-    const pyqsWithWeight = subjectPYQs.map(p => {
-      const imp = importance.find(i => i.topic_id === p.topic_id);
-      const weight = imp ? imp.frequency_count * 5 + 10 : 5; // Default score weight
-      return { pyq: p, weight };
-    });
-
-    // Assemble paper targeting the total marks, respecting standard engineering ratios
-    // Standard Distribution target: 10-mark questions (50%), 6-mark questions (30%), 2-mark questions (20%)
-    const selectedPYQs: typeof subjectPYQs = [];
-    let currentMarks = 0;
-
-    // Weighted selection helper: sorts items primarily by weight descending,
-    // with a moderate random perturbation to ensure variance across different assemblies.
-    const sortWeighted = (arr: typeof pyqsWithWeight) => {
-      return [...arr].sort((a, b) => {
-        const scoreA = a.weight * (0.6 + Math.random() * 0.8);
-        const scoreB = b.weight * (0.6 + Math.random() * 0.8);
-        return scoreB - scoreA;
-      });
-    };
-
-    // Split by marks and perform weighted sorting
-    const tens = sortWeighted(pyqsWithWeight.filter(pw => pw.pyq.marks === 10));
-    const sixes = sortWeighted(pyqsWithWeight.filter(pw => pw.pyq.marks === 6));
-    const twos = sortWeighted(pyqsWithWeight.filter(pw => pw.pyq.marks === 2));
-
-    // Greedily pick according to structural distribution targets
-    // 10 Marks
-    for (const pw of tens) {
-      if (currentMarks + 10 <= marksLimit) {
-        selectedPYQs.push(pw.pyq);
-        currentMarks += 10;
-      }
-    }
-    // 6 Marks
-    for (const pw of sixes) {
-      if (currentMarks + 6 <= marksLimit) {
-        selectedPYQs.push(pw.pyq);
-        currentMarks += 6;
-      }
-    }
-    // 2 Marks
-    for (const pw of twos) {
-      if (currentMarks + 2 <= marksLimit) {
-        selectedPYQs.push(pw.pyq);
-        currentMarks += 2;
-      }
-    }
-
-    // Catch-all: pick any remaining to fill gaps
-    const remaining = sortWeighted(pyqsWithWeight.filter(pw => !selectedPYQs.includes(pw.pyq)));
-    for (const pw of remaining) {
-      if (currentMarks + pw.pyq.marks <= marksLimit) {
-        selectedPYQs.push(pw.pyq);
-        currentMarks += pw.pyq.marks;
-      }
-    }
-
-    res.json({
-      assembled_marks: currentMarks,
-      target_marks: marksLimit,
-      questions: selectedPYQs
-    });
+    res.json(paper);
   });
 
   // Dynamic Formula Sheet Extraction

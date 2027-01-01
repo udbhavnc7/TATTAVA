@@ -11,9 +11,25 @@ interface PYQManagerProps {
 }
 
 interface MockPaper {
+  subjectId: string;
   assembled_marks: number;
   target_marks: number;
   questions: PYQ[];
+}
+
+function groupQuestions(questions: PYQ[]) {
+  const sections = [
+    { title: 'SECTION A (Answer all short concept questions)', questions: questions.filter(q => q.marks === 2) },
+    { title: 'SECTION B (Answer all explanation questions)', questions: questions.filter(q => q.marks === 6) },
+    { title: 'SECTION C (Answer all detailed essays)', questions: questions.filter(q => q.marks === 10) },
+    { title: 'Additional questions', questions: questions.filter(q => ![2, 6, 10].includes(q.marks)) },
+  ];
+  let next = 1;
+  return sections.filter(section => section.questions.length).map(section => {
+    const start = next;
+    next += section.questions.length;
+    return { ...section, start };
+  });
 }
 
 export default function PYQManager({ subjects, selectedSubject }: PYQManagerProps) {
@@ -32,7 +48,10 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
   const [assemblerSubjectId, setAssemblerSubjectId] = useState<string>('');
   const [modules, setModules] = useState<any[]>([]);
   const [mockMarks, setMockMarks] = useState(50);
-  const [mockPaper, setMockPaper] = useState<MockPaper | null>(null);
+  const [paper, setPaper] = useState<MockPaper | null>(null);
+  const mockPaper = paper?.subjectId === assemblerSubjectId && paper.target_marks === mockMarks ? paper : null;
+  const shortfall = mockPaper ? mockPaper.target_marks - mockPaper.assembled_marks : 0;
+  const paperSections = mockPaper ? groupQuestions(mockPaper.questions) : [];
   const [assembling, setAssembling] = useState(false);
 
   // Sync assemblerSubjectId with selectedSubject from parent if provided
@@ -51,7 +70,7 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
       fetchModules(assemblerSubjectId);
       fetchImportance();
       fetchTopics();
-      setMockPaper(null); // Clear previous assembled paper when subject changes
+      setPaper(null); // Clear previous assembled paper when subject changes
     }
   }, [assemblerSubjectId]);
 
@@ -127,6 +146,7 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
 
   const handleAssembleMock = async () => {
     if (!assemblerSubjectId) return;
+    setPaper(null);
     setAssembling(true);
     try {
       const res = await fetch('/api/mock-paper', {
@@ -139,7 +159,7 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
       });
       if (res.ok) {
         const data = await res.json();
-        setMockPaper(data);
+        setPaper({ ...data, subjectId: assemblerSubjectId });
       } else {
         let message = 'Failed to assemble mock paper.';
         try {
@@ -380,22 +400,34 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
                 </div>
               </div>
             </div>
+          ) : mockPaper && !mockPaper.questions.length ? (
+            <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              No questions fit within {mockPaper.target_marks} marks. Add lower-mark questions or choose a higher target.
+            </p>
           ) : mockPaper ? (
-            <div className="bg-white text-slate-900 p-8 rounded-xl shadow-2xl border-4 border-slate-900 relative space-y-6 print:p-0 print:border-0 print:shadow-none font-serif max-w-2xl mx-auto">
+            <div className="bg-white text-neutral-900 p-8 rounded-xl shadow-2xl border-4 border-slate-900 relative space-y-6 print:p-0 print:border-0 print:shadow-none font-serif max-w-2xl mx-auto">
               
+              {shortfall > 0 && (
+                <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 print:hidden">
+                  No combination of available questions adds up to {mockPaper.target_marks} marks.
+                  The printed paper will use the closest total of {mockPaper.assembled_marks},
+                  which is {shortfall} {shortfall === 1 ? 'mark' : 'marks'} short.
+                </p>
+              )}
+
               {/* Paper Header */}
               <div className="text-center space-y-1 border-b-2 border-slate-900 pb-4 relative">
-                <GraduationCap className="h-8 w-8 text-slate-800 mx-auto print:hidden" />
+                <GraduationCap className="h-8 w-8 mx-auto print:hidden" />
                 <h1 className="text-lg font-bold uppercase tracking-wide">TATTVA ENGINEERING INSTITUTE</h1>
                 <p className="text-xs uppercase font-medium">{currentAssemblerSubject?.code} — {currentAssemblerSubject?.name} Mock Assessment</p>
-                <div className="flex justify-between text-xs font-mono font-bold pt-2 px-1 text-slate-600">
+                <div className="flex justify-between text-xs font-mono font-bold pt-2 px-1">
                   <span>TIME: {mockPaper.target_marks === 100 ? '3 Hours' : mockPaper.target_marks === 50 ? '2 Hours' : '1 Hour'}</span>
-                  <span>MAX MARKS: {mockPaper.target_marks}</span>
+                  <span>MAX MARKS: {mockPaper.assembled_marks}</span>
                 </div>
                 
                 <button 
                   onClick={printPaper}
-                  className="absolute -top-2 -right-2 p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded print:hidden transition-colors"
+                  className="absolute -top-2 -right-2 p-1.5 bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 rounded print:hidden transition-colors"
                   title="Print Question Paper"
                 >
                   <Printer className="h-4 w-4" />
@@ -410,55 +442,23 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
               {/* Sections Breakdown */}
               <div className="space-y-6">
                 
-                {/* SECTION A: 2 Marks */}
-                {mockPaper.questions.some(q => q.marks === 2) && (
-                  <div className="space-y-3">
-                    <h3 className="font-bold border-b border-slate-400 pb-1 uppercase tracking-wide text-sm">SECTION A (Answer all short concept questions)</h3>
-                    <div className="space-y-3 font-sans">
-                      {mockPaper.questions.filter(q => q.marks === 2).map((q, idx) => (
+                {paperSections.map(section => (
+                  <div key={section.title} className="space-y-3">
+                    <h3 className="font-bold border-b border-slate-400 pb-1 uppercase tracking-wide text-sm">{section.title}</h3>
+                    <div className="space-y-2.5 font-sans">
+                      {section.questions.map((q, index) => (
                         <div key={q.id} className="flex justify-between items-start gap-4 text-xs">
-                          <span>Q{idx+1}. {q.question_text}</span>
-                          <span className="font-bold text-slate-700 font-mono shrink-0">[2 Marks]</span>
+                          <span>Q{section.start + index}. {q.question_text}</span>
+                          <span className="font-bold font-mono shrink-0">[{q.marks} {q.marks === 1 ? 'Mark' : 'Marks'}]</span>
                         </div>
                       ))}
                     </div>
                   </div>
-                )}
-
-                {/* SECTION B: 6 Marks */}
-                {mockPaper.questions.some(q => q.marks === 6) && (
-                  <div className="space-y-3 pt-4">
-                    <h3 className="font-bold border-b border-slate-400 pb-1 uppercase tracking-wide text-sm">SECTION B (Answer all explanation questions)</h3>
-                    <div className="space-y-3 font-sans">
-                      {mockPaper.questions.filter(q => q.marks === 6).map((q, idx) => (
-                        <div key={q.id} className="flex justify-between items-start gap-4 text-xs">
-                          <span>Q{mockPaper.questions.filter(q2 => q2.marks === 2).length + idx + 1}. {q.question_text}</span>
-                          <span className="font-bold text-slate-700 font-mono shrink-0">[6 Marks]</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* SECTION C: 10 Marks */}
-                {mockPaper.questions.some(q => q.marks === 10) && (
-                  <div className="space-y-3 pt-4">
-                    <h3 className="font-bold border-b border-slate-400 pb-1 uppercase tracking-wide text-sm">SECTION C (Answer all detailed essays)</h3>
-                    <div className="space-y-3 font-sans">
-                      {mockPaper.questions.filter(q => q.marks === 10).map((q, idx) => (
-                        <div key={q.id} className="flex justify-between items-start gap-4 text-xs">
-                          <span>Q{mockPaper.questions.filter(q2 => q2.marks === 2 || q2.marks === 6).length + idx + 1}. {q.question_text}</span>
-                          <span className="font-bold text-slate-700 font-mono shrink-0">[10 Marks]</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
+                ))}
               </div>
 
               {/* End Note */}
-              <div className="text-center font-bold text-xs uppercase border-t border-slate-400 pt-4 font-mono text-slate-500">
+              <div className="text-center font-bold text-xs uppercase border-t border-slate-400 pt-4 font-mono">
                 ****** END OF ASSESSMENT PAPER (Assembled Calibrated Marks: {mockPaper.assembled_marks}) ******
               </div>
 
