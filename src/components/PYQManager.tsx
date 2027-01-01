@@ -43,6 +43,7 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
   const [questionText, setQuestionText] = useState('');
   const [marks, setMarks] = useState(10);
   const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   // Mock paper states
   const [assemblerSubjectId, setAssemblerSubjectId] = useState<string>('');
@@ -119,8 +120,17 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
 
   const handleAddPYQ = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!assemblerSubjectId || !questionText) return;
+    if (adding) return;
+    if (!assemblerSubjectId) {
+      setAddError('Select a subject before saving the question.');
+      return;
+    }
+    if (!questionText.trim()) {
+      setAddError('Enter a question before saving.');
+      return;
+    }
     setAdding(true);
+    setAddError(null);
     try {
       const res = await fetch('/api/pyqs', {
         method: 'POST',
@@ -132,13 +142,15 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
           marks
         })
       });
-      if (res.ok) {
-        setQuestionText('');
-        fetchPYQs(assemblerSubjectId);
-        fetchImportance();
+      if (!res.ok) {
+        setAddError('Could not save this question. Your entries have been kept. Check your details and try again.');
+        return;
       }
-    } catch (err) {
-      console.error(err);
+      setQuestionText('');
+      setAddError(null);
+      await Promise.all([fetchPYQs(assemblerSubjectId), fetchImportance()]);
+    } catch {
+      setAddError('Could not confirm that this question was saved. Your entries have been kept. Check the question library when you are online, then try again if needed.');
     } finally {
       setAdding(false);
     }
@@ -211,12 +223,14 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
             </h3>
           </div>
 
-          <form onSubmit={handleAddPYQ} className="space-y-4">
+          <form onSubmit={handleAddPYQ} className="space-y-4" aria-busy={adding}>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[10px] font-mono text-slate-400 mb-1">Exam Year</label>
+                <label htmlFor="pyq-year" className="block text-[10px] font-mono text-slate-400 mb-1">Exam Year</label>
                 <select 
-                  value={year} 
+                  id="pyq-year"
+                  value={year}
+                  disabled={adding}
                   onChange={(e) => setYear(Number(e.target.value))}
                   className="w-full bg-slate-950 text-white border border-slate-800 rounded-lg p-2 text-xs font-mono focus:border-accent-blue focus:outline-none"
                 >
@@ -227,9 +241,11 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
               </div>
 
               <div>
-                <label className="block text-[10px] font-mono text-slate-400 mb-1">Allotted Marks</label>
+                <label htmlFor="pyq-marks" className="block text-[10px] font-mono text-slate-400 mb-1">Allotted Marks</label>
                 <select 
-                  value={marks} 
+                  id="pyq-marks"
+                  value={marks}
+                  disabled={adding}
                   onChange={(e) => setMarks(Number(e.target.value))}
                   className="w-full bg-slate-950 text-white border border-slate-800 rounded-lg p-2 text-xs font-mono focus:border-accent-blue focus:outline-none"
                 >
@@ -241,8 +257,11 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-slate-400 mb-1">Question Text</label>
+              <label htmlFor="pyq-question" className="block text-[10px] font-mono text-slate-400 mb-1">Question Text</label>
               <textarea
+                id="pyq-question"
+                disabled={adding}
+                aria-describedby={addError ? 'pyq-save-error' : undefined}
                 placeholder="Differentiate between Distance Vector Routing and Link State Routing. Explain Dijkstra's shortest path calculations."
                 value={questionText}
                 onChange={(e) => setQuestionText(e.target.value)}
@@ -251,6 +270,12 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
                 required
               />
             </div>
+
+            {addError && (
+              <p id="pyq-save-error" role="alert" className="rounded-lg bg-red-950 p-2 text-xs leading-relaxed text-red-100">
+                {addError}
+              </p>
+            )}
 
             <button
               type="submit"
@@ -331,6 +356,7 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
               {/* Subject Selector */}
               <select
                 value={assemblerSubjectId}
+                disabled={adding}
                 onChange={(e) => setAssemblerSubjectId(e.target.value)}
                 className="bg-slate-950 text-slate-300 border border-slate-800 rounded-lg p-2 text-xs font-mono focus:border-accent-blue focus:outline-none cursor-pointer min-w-[130px]"
               >
