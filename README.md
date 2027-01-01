@@ -40,43 +40,35 @@ Powered by Retrieval-Augmented Generation (RAG) and Gemini AI, Tattva transforms
 - Visual progress dashboard to monitor syllabus completion across modules and subjects.
 - Track confidence metrics and exam readiness scores.
 
-### ⚡ 8. Offline & Fallback Resiliency
-- Built-in domain-expert offline fallback engine for key engineering subjects (Computer Networks, DBMS, Physical Layer) so the app remains fully functional even without an active Gemini API key.
+### ⚡ 8. Trying the app without a Gemini key
+You can try the Doubt Solver and diagram generator without setting `GEMINI_API_KEY`. The solver returns a simulated answer and the diagram generator returns a sample flowchart. These examples demonstrate the interface and do not reflect the content of your documents.
 
 ---
 
 ## 🚀 Getting Started
 
 ### Prerequisites
-- **Node.js**: v18.x or higher
-- **npm**: v9.x or higher
+Use Node.js 24 and npm for the steps below.
 
 ### Installation
 
-1. **Clone the repository** (or extract project directory):
-   ```bash
-   git clone https://github.com/udbhavnc7/tattva-ai-workspace.git
-   cd tattva-ai-workspace
-   ```
+```bash
+git clone https://github.com/udbhavnc7/TATTAVA.git
+cd TATTAVA
+npm ci
+npm run dev
+```
 
-2. **Install dependencies**:
-   ```bash
-   npm install
-   ```
+Open [http://localhost:3000](http://localhost:3000) unless you set a different `PORT`.
 
-3. **Configure Environment Variables**:
-   Create a `.env` file in the project root (see `.env.example`):
-   ```env
-   # Optional: Provide Gemini API key for live AI generation
-   GEMINI_API_KEY=your_gemini_api_key_here
-   ```
-   *Note: If `GEMINI_API_KEY` is omitted, Tattva automatically falls back to its built-in offline engineering knowledge base.*
+For live Gemini responses, set `GEMINI_API_KEY` in a local `.env` file in the project root and restart the development server. Keep this file out of version control.
 
-4. **Start the Development Server**:
-   ```bash
-   npm run dev
-   ```
-   Open your browser at `http://localhost:3000`.
+### Check and build
+
+Run these commands from the project root:
+
+- `npm run lint` checks TypeScript types without emitting files (`tsc --noEmit`).
+- `npm run build` builds the Vite client and bundles the server into `dist/server.js`.
 
 ---
 
@@ -87,7 +79,7 @@ The tests use in-memory questions and require no API key or database.
 
 ## 🛠️ Tech Stack
 
-- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, Lucide Icons, Framer Motion
+- **Frontend**: React 19, TypeScript, Vite, Tailwind CSS, Lucide Icons, Framer Motion
 - **Math Rendering**: KaTeX (`katex`)
 - **Diagrams**: Mermaid (`mermaid`)
 - **Markdown Rendering**: React Markdown with math plugins (`react-markdown`, `remark-math`, `rehype-katex`)
