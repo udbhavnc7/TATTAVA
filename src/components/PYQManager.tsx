@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  FileText, Plus, RefreshCw, Play, Printer, Sparkles, Brain, GraduationCap 
+import {
+  Plus, RefreshCw, Play, Printer, Sparkles, Brain, GraduationCap,
 } from 'lucide-react';
 import { Subject, PYQ, Topic, TopicImportance } from '../types';
 import TiltCard from './TiltCard';
+import BlurFade from './ui/BlurFade';
+import BorderBeam from './ui/BorderBeam';
+import TattvaLogo from './ui/TattvaLogo';
 
 interface PYQManagerProps {
   subjects: Subject[];
@@ -19,17 +22,19 @@ interface MockPaper {
 
 function groupQuestions(questions: PYQ[]) {
   const sections = [
-    { title: 'SECTION A (Answer all short concept questions)', questions: questions.filter(q => q.marks === 2) },
-    { title: 'SECTION B (Answer all explanation questions)', questions: questions.filter(q => q.marks === 6) },
-    { title: 'SECTION C (Answer all detailed essays)', questions: questions.filter(q => q.marks === 10) },
-    { title: 'Additional questions', questions: questions.filter(q => ![2, 6, 10].includes(q.marks)) },
+    { title: 'SECTION A (Answer all short concept questions)', questions: questions.filter((q) => q.marks === 2) },
+    { title: 'SECTION B (Answer all explanation questions)', questions: questions.filter((q) => q.marks === 6) },
+    { title: 'SECTION C (Answer all detailed essays)', questions: questions.filter((q) => q.marks === 10) },
+    { title: 'Additional questions', questions: questions.filter((q) => ![2, 6, 10].includes(q.marks)) },
   ];
   let next = 1;
-  return sections.filter(section => section.questions.length).map(section => {
-    const start = next;
-    next += section.questions.length;
-    return { ...section, start };
-  });
+  return sections
+    .filter((section) => section.questions.length)
+    .map((section) => {
+      const start = next;
+      next += section.questions.length;
+      return { ...section, start };
+    });
 }
 
 export default function PYQManager({ subjects, selectedSubject }: PYQManagerProps) {
@@ -55,7 +60,6 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
   const paperSections = mockPaper ? groupQuestions(mockPaper.questions) : [];
   const [assembling, setAssembling] = useState(false);
 
-  // Sync assemblerSubjectId with selectedSubject from parent if provided
   useEffect(() => {
     if (selectedSubject) {
       setAssemblerSubjectId(selectedSubject.id);
@@ -64,14 +68,13 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
     }
   }, [selectedSubject, subjects]);
 
-  // Fetch data specifically for the selected assemblerSubjectId
   useEffect(() => {
     if (assemblerSubjectId) {
       fetchPYQs(assemblerSubjectId);
       fetchModules(assemblerSubjectId);
       fetchImportance();
       fetchTopics();
-      setPaper(null); // Clear previous assembled paper when subject changes
+      setPaper(null);
     }
   }, [assemblerSubjectId]);
 
@@ -100,7 +103,7 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
 
   const fetchTopics = async () => {
     try {
-      const res = await fetch(`/api/topics`);
+      const res = await fetch('/api/topics');
       const data = await res.json();
       setTopics(data);
     } catch (e) {
@@ -139,8 +142,8 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
           subject_id: assemblerSubjectId,
           year,
           question_text: questionText,
-          marks
-        })
+          marks,
+        }),
       });
       if (!res.ok) {
         setAddError('Could not save this question. Your entries have been kept. Check your details and try again.');
@@ -166,8 +169,8 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           subjectId: assemblerSubjectId,
-          totalMarks: mockMarks
-        })
+          totalMarks: mockMarks,
+        }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -177,7 +180,9 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
         try {
           const errorData = await res.json();
           if (errorData?.error) message = errorData.error;
-        } catch { /* non-JSON error body */ }
+        } catch {
+          /* non-JSON error body */
+        }
         alert(message);
       }
     } catch (e) {
@@ -187,350 +192,408 @@ export default function PYQManager({ subjects, selectedSubject }: PYQManagerProp
     }
   };
 
-  // Helper to map topic_id to name
   const getTopicName = (topicId: string) => {
-    const t = topics.find(topic => topic.id === topicId);
+    const t = topics.find((topic) => topic.id === topicId);
     return t ? t.name : 'General Uncategorized Concept';
   };
 
-  // print mock paper
-  const printPaper = () => {
-    window.print();
-  };
+  const printPaper = () => window.print();
 
-  // Filter importance to include only topics belonging to this active subject
-  const filteredImportance = importance.filter(imp => {
-    const topic = topics.find(t => t.id === imp.topic_id);
+  const filteredImportance = importance.filter((imp) => {
+    const topic = topics.find((t) => t.id === imp.topic_id);
     if (!topic) return false;
     if (modules.length === 0) return true;
-    return modules.some(m => m.id === topic.module_id);
+    return modules.some((m) => m.id === topic.module_id);
   });
 
-  const currentAssemblerSubject = subjects.find(s => s.id === assemblerSubjectId) || selectedSubject;
+  const currentAssemblerSubject = subjects.find((s) => s.id === assemblerSubjectId) || selectedSubject;
 
   return (
-    <div id="pyq-manager" className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-      
-      {/* Column 1: Topic Importance & Questions Add Form (1/3 space) */}
-      <div className="xl:col-span-1 space-y-6">
-        
-        {/* PYQ Manual Upload Form */}
-        <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-lg space-y-4">
-          <div className="flex items-center gap-2 text-white">
-            <Plus className="h-4 w-4 text-accent-blue" />
-            <h3 className="text-sm font-mono font-bold uppercase tracking-wider">
-              Ingest Past Question {currentAssemblerSubject ? `(${currentAssemblerSubject.code})` : ''}
-            </h3>
-          </div>
+    <div id="pyq-manager" className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      {/* Left Rail: Ingest Form (first 2 <select> elements in #pyq-manager) & Frequency Ledger */}
+      <div className="xl:col-span-4 space-y-6 no-print">
+        <BlurFade delay={0.03}>
+          <div className="folio-card rounded-2xl p-6 space-y-5">
+            <div className="flex items-center gap-2.5">
+              <Plus className="h-4 w-4 text-accent" />
+              <h3 className="font-serif text-xl font-medium text-ink">
+                Ingest Past Question
+                {currentAssemblerSubject ? (
+                  <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                    {currentAssemblerSubject.code}
+                  </span>
+                ) : null}
+              </h3>
+            </div>
 
-          <form onSubmit={handleAddPYQ} className="space-y-4" aria-busy={adding}>
-            <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleAddPYQ} className="space-y-4" aria-busy={adding}>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="pyq-year" className="block font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted mb-1.5">
+                    Exam Year
+                  </label>
+                  <select
+                    id="pyq-year"
+                    value={year}
+                    disabled={adding}
+                    onChange={(e) => setYear(Number(e.target.value))}
+                    className="folio-input tattava-select w-full rounded-xl py-2 pl-3 text-xs font-mono cursor-pointer"
+                  >
+                    {[2025, 2024, 2023, 2022, 2021, 2020].map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="pyq-marks" className="block font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted mb-1.5">
+                    Marks
+                  </label>
+                  <select
+                    id="pyq-marks"
+                    value={marks}
+                    disabled={adding}
+                    onChange={(e) => setMarks(Number(e.target.value))}
+                    className="folio-input tattava-select w-full rounded-xl py-2 pl-3 text-xs font-mono cursor-pointer"
+                  >
+                    <option value={2}>2 Marks (Core)</option>
+                    <option value={6}>6 Marks (Explain)</option>
+                    <option value={10}>10 Marks (Essay)</option>
+                  </select>
+                </div>
+              </div>
+
               <div>
-                <label htmlFor="pyq-year" className="block text-[10px] font-mono text-slate-400 mb-1">Exam Year</label>
-                <select 
-                  id="pyq-year"
-                  value={year}
+                <label htmlFor="pyq-question" className="block font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted mb-1.5">
+                  Question Text
+                </label>
+                <textarea
+                  id="pyq-question"
                   disabled={adding}
-                  onChange={(e) => setYear(Number(e.target.value))}
-                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-lg p-2 text-xs font-mono focus:border-accent-blue focus:outline-none"
+                  aria-describedby={addError ? 'pyq-save-error' : undefined}
+                  placeholder="Differentiate between Distance Vector Routing and Link State Routing…"
+                  value={questionText}
+                  onChange={(e) => setQuestionText(e.target.value)}
+                  rows={4}
+                  className="folio-input w-full rounded-xl p-3 text-xs leading-relaxed resize-y"
+                  required
+                />
+              </div>
+
+              {addError && (
+                <p
+                  id="pyq-save-error"
+                  role="alert"
+                  className="rounded-xl p-3 text-xs leading-relaxed"
+                  style={{
+                    backgroundColor: 'var(--danger-soft)',
+                    color: 'var(--danger)',
+                    border: '1px solid rgba(201, 115, 109, 0.35)',
+                  }}
                 >
-                  {[2025, 2024, 2023, 2022, 2021, 2020].map(y => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="pyq-marks" className="block text-[10px] font-mono text-slate-400 mb-1">Allotted Marks</label>
-                <select 
-                  id="pyq-marks"
-                  value={marks}
-                  disabled={adding}
-                  onChange={(e) => setMarks(Number(e.target.value))}
-                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-lg p-2 text-xs font-mono focus:border-accent-blue focus:outline-none"
-                >
-                  <option value={2}>2 Marks (Core Concept)</option>
-                  <option value={6}>6 Marks (Explanation)</option>
-                  <option value={10}>10 Marks (Full Essay)</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="pyq-question" className="block text-[10px] font-mono text-slate-400 mb-1">Question Text</label>
-              <textarea
-                id="pyq-question"
-                disabled={adding}
-                aria-describedby={addError ? 'pyq-save-error' : undefined}
-                placeholder="Differentiate between Distance Vector Routing and Link State Routing. Explain Dijkstra's shortest path calculations."
-                value={questionText}
-                onChange={(e) => setQuestionText(e.target.value)}
-                rows={4}
-                className="w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-lg p-2 text-xs focus:border-accent-blue focus:outline-none leading-relaxed"
-                required
-              />
-            </div>
-
-            {addError && (
-              <p id="pyq-save-error" role="alert" className="rounded-lg bg-red-950 p-2 text-xs leading-relaxed text-red-100">
-                {addError}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={adding}
-              className="w-full py-2.5 bg-slate-950 hover:bg-slate-800 disabled:bg-slate-900 border border-slate-800 text-white rounded-xl text-xs font-mono font-bold transition-all shadow flex items-center justify-center gap-2"
-            >
-              {adding ? (
-                <>
-                  <Sparkles className="h-4 w-4 animate-spin" />
-                  Mapping and recalculating...
-                </>
-              ) : (
-                <>
-                  <Brain className="h-4 w-4 text-accent-blue" />
-                  Map & Recalculate Importance
-                </>
-              )}
-            </button>
-          </form>
-        </div>
-
-        {/* Topic Frequency Distribution (Asked Count) */}
-        <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-lg space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wider">Topic Frequency Analysis</h3>
-            <span className="px-1.5 py-0.5 bg-slate-800 text-[9px] text-slate-400 rounded-full font-mono">Calibrated Weights</span>
-          </div>
-
-          <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-            {filteredImportance.length === 0 ? (
-              <p className="text-xs text-slate-500 italic p-2 font-mono">No analysis data. Ingest exam questions first.</p>
-            ) : (
-              // Filter to include only topics belonging to this subject
-              filteredImportance.map((imp, idx) => {
-                const topicName = getTopicName(imp.topic_id);
-                // Calculate percentage-like display bar size
-                const barWidth = Math.min(imp.frequency_count * 20, 100);
-
-                return (
-                  <div key={idx} className="space-y-1.5">
-                    <div className="flex justify-between text-xs font-medium">
-                      <span className="text-slate-200 truncate pr-2" title={topicName}>{topicName}</span>
-                      <span className="text-accent-teal shrink-0 font-mono font-semibold">Asked {imp.frequency_count}x</span>
-                    </div>
-                    <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400">
-                      <div className="flex-1 bg-slate-950 h-2 rounded overflow-hidden">
-                        <div 
-                          className={`h-full ${imp.difficulty_avg > 2.5 ? 'bg-red-500' : imp.difficulty_avg > 1.5 ? 'bg-amber-500' : 'bg-emerald-500'}`} 
-                          style={{ width: `${barWidth}%` }} 
-                        />
-                      </div>
-                      <span className="w-16 text-right truncate">
-                        Diff: {imp.difficulty_avg > 2.5 ? 'Hard' : imp.difficulty_avg > 1.5 ? 'Medium' : 'Easy'}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-      </div>
-
-      {/* Column 2 & 3: PYQ List & Mock Exam Paper Assembler (2/3 space) */}
-      <div className="xl:col-span-2 space-y-6">
-        
-        {/* Mock Exam Paper Assembler Workspace */}
-        <TiltCard className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-6" intensity={5}>
-          
-          <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between border-b border-slate-800/80 pb-4 gap-4">
-            <div className="space-y-1">
-              <span className="text-[10px] font-mono text-accent-teal uppercase tracking-widest">Syllabus-Weighted Calibration</span>
-              <h2 className="text-lg font-display font-bold text-white tracking-tight">Mock Exam Paper Assembler</h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Subject Selector */}
-              <select
-                value={assemblerSubjectId}
-                disabled={adding}
-                onChange={(e) => setAssemblerSubjectId(e.target.value)}
-                className="bg-slate-950 text-slate-300 border border-slate-800 rounded-lg p-2 text-xs font-mono focus:border-accent-blue focus:outline-none cursor-pointer min-w-[130px]"
-              >
-                <option value="" disabled>Select Subject</option>
-                {subjects.map(sub => (
-                  <option key={sub.id} value={sub.id}>{sub.code} - {sub.name}</option>
-                ))}
-              </select>
-
-              {/* Target Marks Selector */}
-              <select
-                value={mockMarks}
-                onChange={(e) => setMockMarks(Number(e.target.value))}
-                className="bg-slate-950 text-slate-300 border border-slate-800 rounded-lg p-2 text-xs font-mono focus:border-accent-blue focus:outline-none cursor-pointer"
-              >
-                <option value={20}>20 Marks (Internal Assessment)</option>
-                <option value={50}>50 Marks (Mid-Term Assessment)</option>
-                <option value={100}>100 Marks (End Semester Exam)</option>
-              </select>
-
-              <button
-                onClick={handleAssembleMock}
-                disabled={assembling || !assemblerSubjectId}
-                className="px-4 py-2 bg-accent-blue hover:bg-accent-blue/80 disabled:bg-slate-800 disabled:text-slate-500 text-white font-mono text-xs font-bold rounded-lg transition-all shadow flex items-center gap-1.5 shrink-0"
-              >
-                <Play className="h-3.5 w-3.5" />
-                {assembling ? 'Assembling...' : 'Assemble Paper'}
-              </button>
-            </div>
-          </div>
-
-          {/* Render Assembled Paper */}
-          {assembling ? (
-            /* SHIMMER LOADING EFFECT FOR EXAM PAPER ASSEMBLY */
-            <div className="bg-slate-950 p-8 border border-slate-800/80 rounded-xl space-y-6 max-w-2xl mx-auto">
-              {/* Paper Header Shimmer */}
-              <div className="text-center space-y-3 pb-6 border-b border-slate-800/60">
-                <div className="h-7 w-2/3 bg-slate-900 rounded mx-auto animate-shimmer" />
-                <div className="h-4 w-1/2 bg-slate-900 rounded mx-auto animate-shimmer" />
-                <div className="flex justify-between max-w-xs mx-auto pt-2">
-                  <div className="h-3 w-16 bg-slate-900 rounded mx-auto animate-shimmer" />
-                  <div className="h-3 w-16 bg-slate-900 rounded mx-auto animate-shimmer" />
-                </div>
-              </div>
-              
-              {/* Instructions Shimmer */}
-              <div className="space-y-2 pb-4 border-b border-slate-800/40">
-                <div className="h-3.5 w-full bg-slate-900/60 rounded animate-shimmer" />
-                <div className="h-3.5 w-5/6 bg-slate-900/60 rounded animate-shimmer" />
-              </div>
-
-              {/* Sections Shimmer */}
-              <div className="space-y-4 pt-2">
-                <div className="h-4.5 w-1/3 bg-slate-900 rounded animate-shimmer" />
-                <div className="space-y-2.5">
-                  <div className="h-3.5 w-11/12 bg-slate-900/50 rounded animate-shimmer" />
-                  <div className="h-3.5 w-4/5 bg-slate-900/50 rounded animate-shimmer" />
-                  <div className="h-3.5 w-10/12 bg-slate-900/50 rounded animate-shimmer" />
-                </div>
-              </div>
-
-              <div className="space-y-4 pt-4">
-                <div className="h-4.5 w-1/3 bg-slate-900 rounded animate-shimmer" />
-                <div className="space-y-2.5">
-                  <div className="h-3.5 w-11/12 bg-slate-900/50 rounded animate-shimmer" />
-                  <div className="h-3.5 w-3/4 bg-slate-900/50 rounded animate-shimmer" />
-                </div>
-              </div>
-            </div>
-          ) : mockPaper && !mockPaper.questions.length ? (
-            <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-              No questions fit within {mockPaper.target_marks} marks. Add lower-mark questions or choose a higher target.
-            </p>
-          ) : mockPaper ? (
-            <div className="bg-white text-neutral-900 p-8 rounded-xl shadow-2xl border-4 border-slate-900 relative space-y-6 print:p-0 print:border-0 print:shadow-none font-serif max-w-2xl mx-auto">
-              
-              {shortfall > 0 && (
-                <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 print:hidden">
-                  No combination of available questions adds up to {mockPaper.target_marks} marks.
-                  The printed paper will use the closest total of {mockPaper.assembled_marks},
-                  which is {shortfall} {shortfall === 1 ? 'mark' : 'marks'} short.
+                  {addError}
                 </p>
               )}
 
-              {/* Paper Header */}
-              <div className="text-center space-y-1 border-b-2 border-slate-900 pb-4 relative">
-                <GraduationCap className="h-8 w-8 mx-auto print:hidden" />
-                <h1 className="text-lg font-bold uppercase tracking-wide">TATTVA ENGINEERING INSTITUTE</h1>
-                <p className="text-xs uppercase font-medium">{currentAssemblerSubject?.code} — {currentAssemblerSubject?.name} Mock Assessment</p>
-                <div className="flex justify-between text-xs font-mono font-bold pt-2 px-1">
-                  <span>TIME: {mockPaper.target_marks === 100 ? '3 Hours' : mockPaper.target_marks === 50 ? '2 Hours' : '1 Hour'}</span>
-                  <span>MAX MARKS: {mockPaper.assembled_marks}</span>
+              <button
+                type="submit"
+                disabled={adding}
+                className="folio-btn-primary w-full rounded-xl py-2.5 px-4 font-mono text-xs font-medium flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+              >
+                {adding ? (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5 animate-spin" />
+                    Mapping and recalculating…
+                  </>
+                ) : (
+                  <>
+                    <Brain className="h-3.5 w-3.5" />
+                    Map & Recalculate Importance
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </BlurFade>
+
+        {/* Topic Frequency Ledger */}
+        <BlurFade delay={0.08}>
+          <div className="folio-card rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                Frequency Weights
+              </span>
+              <span className="font-mono text-[10px] text-ink-muted">Recurrence</span>
+            </div>
+
+            <div className="space-y-3.5 max-h-96 overflow-y-auto pr-1">
+              {filteredImportance.length === 0 ? (
+                <div className="folio-inset rounded-xl p-4 text-center">
+                  <p className="text-xs italic text-ink-muted">
+                    No analysis data. Ingest exam questions first.
+                  </p>
                 </div>
-                
-                <button 
-                  onClick={printPaper}
-                  className="absolute -top-2 -right-2 p-1.5 bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 rounded print:hidden transition-colors"
-                  title="Print Question Paper"
-                >
-                  <Printer className="h-4 w-4" />
-                </button>
-              </div>
+              ) : (
+                filteredImportance.map((imp, idx) => {
+                  const topicName = getTopicName(imp.topic_id);
+                  const barWidth = Math.min(imp.frequency_count * 20, 100);
+                  const diffLabel =
+                    imp.difficulty_avg > 2.5 ? 'Hard' : imp.difficulty_avg > 1.5 ? 'Medium' : 'Easy';
+                  const diffColor =
+                    imp.difficulty_avg > 2.5
+                      ? 'var(--danger)'
+                      : imp.difficulty_avg > 1.5
+                      ? 'var(--warn)'
+                      : 'var(--ok)';
 
-              {/* General Instructions */}
-              <div className="text-xs italic leading-relaxed border-b border-slate-300 pb-3">
-                <strong>General Instructions:</strong> All questions are compulsory. Section parts carry designated marks. Show clean flowcharts or equations where applicable. Factual citations refer to course manuals.
-              </div>
-
-              {/* Sections Breakdown */}
-              <div className="space-y-6">
-                
-                {paperSections.map(section => (
-                  <div key={section.title} className="space-y-3">
-                    <h3 className="font-bold border-b border-slate-400 pb-1 uppercase tracking-wide text-sm">{section.title}</h3>
-                    <div className="space-y-2.5 font-sans">
-                      {section.questions.map((q, index) => (
-                        <div key={q.id} className="flex justify-between items-start gap-4 text-xs">
-                          <span>Q{section.start + index}. {q.question_text}</span>
-                          <span className="font-bold font-mono shrink-0">[{q.marks} {q.marks === 1 ? 'Mark' : 'Marks'}]</span>
+                  return (
+                    <div key={idx} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-ink-secondary truncate" title={topicName}>
+                          {topicName}
+                        </span>
+                        <span className="font-mono text-[10px] text-accent shrink-0 tabular-nums">
+                          {imp.frequency_count}×
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex-1 h-1 rounded-full bg-border overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-700"
+                            style={{ width: `${barWidth}%`, backgroundColor: diffColor }}
+                          />
                         </div>
-                      ))}
+                        <span className="font-mono text-[9px] uppercase tracking-wider text-ink-subtle w-12 text-right">
+                          {diffLabel}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* End Note */}
-              <div className="text-center font-bold text-xs uppercase border-t border-slate-400 pt-4 font-mono">
-                ****** END OF ASSESSMENT PAPER (Assembled Calibrated Marks: {mockPaper.assembled_marks}) ******
-              </div>
-
+                  );
+                })
+              )}
             </div>
-          ) : (
-            <div className="border border-slate-800/80 bg-slate-950/40 p-12 text-center rounded-xl text-slate-500 font-mono text-xs">
-              Configure marks threshold and click "Assemble Paper" to generate a weighted exam questionnaire based on historical topic frequencies.
-            </div>
-          )}
-
-        </TiltCard>
-
-        {/* past questions library */}
-        <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-lg space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wider">Historical Question Library</h3>
-            <span className="px-2 py-0.5 bg-slate-800 text-[10px] text-slate-400 rounded-full font-mono">{pyqs.length} questions mapped</span>
           </div>
-
-          <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-            {loading ? (
-              <div className="flex justify-center py-6">
-                <RefreshCw className="h-5 w-5 text-slate-400 animate-spin" />
-              </div>
-            ) : pyqs.length === 0 ? (
-              <p className="text-xs text-slate-500 italic p-2 font-mono">No past questions loaded yet.</p>
-            ) : (
-              pyqs.map(q => (
-                <div key={q.id} className="p-3 bg-slate-950/60 border border-slate-800/40 rounded-xl space-y-2 text-xs">
-                  <div className="flex items-center justify-between font-mono text-[10px]">
-                    <span className="text-accent-teal uppercase font-semibold">Asked in {q.year}</span>
-                    <span className="text-slate-400 font-bold bg-slate-900 px-1.5 py-0.5 border border-slate-800 rounded">{q.marks} Marks · {q.difficulty}</span>
-                  </div>
-                  <p className="text-slate-200 leading-relaxed font-sans">{q.question_text}</p>
-                  <div className="flex items-center gap-1.5 text-[10px] text-slate-400 border-t border-slate-800/50 pt-1.5">
-                    <span className="font-mono uppercase text-[9px] text-slate-500 shrink-0">Topic:</span>
-                    <span className="truncate">{getTopicName(q.topic_id)}</span>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
+        </BlurFade>
       </div>
 
+      {/* Right Studio: Mock Exam Paper Assembler & Historical Archive */}
+      <div className="xl:col-span-8 space-y-6">
+        <BlurFade delay={0.06}>
+          <TiltCard className="folio-card rounded-2xl p-6 space-y-6" intensity={2.5}>
+            {assembling && <BorderBeam size={200} duration={4} />}
+
+            <div
+              className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 no-print"
+              style={{ borderBottom: '1px solid var(--border)' }}
+            >
+              <div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
+                  Exact-Mark Paper Synthesis
+                </span>
+                <h2 className="font-serif text-2xl font-medium text-ink mt-0.5">
+                  Mock Exam Paper Assembler
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* 3rd <select> inside #pyq-manager — preserved for browser regression test */}
+                <select
+                  aria-label="Assembler subject"
+                  value={assemblerSubjectId}
+                  disabled={adding}
+                  onChange={(e) => setAssemblerSubjectId(e.target.value)}
+                  className="folio-input tattava-select rounded-xl py-2 pl-3 font-mono text-[11px] cursor-pointer min-w-[140px]"
+                >
+                  <option value="" disabled>
+                    Select Subject
+                  </option>
+                  {subjects.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {sub.code} — {sub.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Target marks"
+                  value={mockMarks}
+                  onChange={(e) => setMockMarks(Number(e.target.value))}
+                  className="folio-input tattava-select rounded-xl py-2 pl-3 font-mono text-[11px] cursor-pointer"
+                >
+                  <option value={20}>20 Marks · Quiz</option>
+                  <option value={50}>50 Marks · Mid-Term</option>
+                  <option value={100}>100 Marks · Final</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={handleAssembleMock}
+                  disabled={assembling || !assemblerSubjectId}
+                  className="folio-btn-accent rounded-xl px-4 py-2 font-mono text-[11px] font-medium flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  {assembling ? 'Assembling…' : 'Assemble Paper'}
+                </button>
+              </div>
+            </div>
+
+            {assembling ? (
+              <div className="mx-auto max-w-2xl folio-inset rounded-xl p-8 space-y-6">
+                <div className="space-y-2.5 text-center pb-5" style={{ borderBottom: '1px solid var(--border)' }}>
+                  <div className="h-6 w-2/3 mx-auto rounded skeleton" />
+                  <div className="h-3.5 w-1/2 mx-auto rounded skeleton" />
+                </div>
+                <div className="space-y-3">
+                  {[1, 2, 3, 4].map((i) => (
+                    <div key={i} className="h-4 rounded skeleton" style={{ width: `${95 - i * 8}%` }} />
+                  ))}
+                </div>
+              </div>
+            ) : mockPaper && !mockPaper.questions.length ? (
+              <p
+                role="status"
+                className="rounded-xl p-4 text-sm"
+                style={{
+                  backgroundColor: 'var(--warn-soft)',
+                  color: 'var(--warn)',
+                  border: '1px solid rgba(212, 161, 94, 0.3)',
+                }}
+              >
+                No questions fit within {mockPaper.target_marks} marks. Add lower-mark questions or choose a higher target.
+              </p>
+            ) : mockPaper ? (
+              /* Printed Archival University Exam Sheet */
+              <div className="mx-auto max-w-2xl rounded-xl bg-[#faf6ee] text-[#181512] p-8 sm:p-10 shadow-2xl border border-[#d6ccba] space-y-6 font-serif print:p-0 print:border-0 print:shadow-none print:bg-white">
+                {shortfall > 0 && (
+                  <p
+                    role="status"
+                    className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-sans text-amber-950 print:hidden"
+                  >
+                    No combination of available questions adds up to {mockPaper.target_marks} marks.
+                    The printed paper will use the closest total of {mockPaper.assembled_marks},
+                    which is {shortfall} {shortfall === 1 ? 'mark' : 'marks'} short.
+                  </p>
+                )}
+
+                <div className="relative text-center space-y-1.5 border-b-2 border-[#181512] pb-5">
+                  <div className="flex justify-center text-[#956f2e] print:hidden mb-1">
+                    <TattvaLogo size={32} />
+                  </div>
+                  <h1 className="text-xl font-semibold uppercase tracking-[0.14em]">
+                    Tattva Engineering Institute
+                  </h1>
+                  <p className="text-xs uppercase tracking-[0.12em] text-[#4b4338]">
+                    {currentAssemblerSubject?.code} — {currentAssemblerSubject?.name} Mock Assessment
+                  </p>
+                  <div className="flex justify-between font-mono text-[11px] font-medium pt-3 px-1">
+                    <span>
+                      TIME: {mockPaper.target_marks === 100 ? '3 Hours' : mockPaper.target_marks === 50 ? '2 Hours' : '1 Hour'}
+                    </span>
+                    <span>MAX MARKS: {mockPaper.assembled_marks}</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={printPaper}
+                    className="absolute -top-1 -right-1 rounded-lg border border-[#c9bfb0] bg-[#f1ece2] hover:bg-[#e5dfd2] p-2 text-[#181512] print:hidden transition-colors cursor-pointer"
+                    title="Print Question Paper"
+                    aria-label="Print Question Paper"
+                  >
+                    <Printer className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <p className="text-xs italic leading-relaxed border-b border-[#cbc2b2] pb-3.5 text-[#3e372d]">
+                  <strong>General Instructions:</strong> All questions are compulsory. Section parts carry designated marks. Present diagrams or derivations clearly where applicable.
+                </p>
+
+                <div className="space-y-6">
+                  {paperSections.map((section) => (
+                    <div key={section.title} className="space-y-3">
+                      <h3 className="font-semibold border-b border-[#b9af9d] pb-1 uppercase tracking-[0.08em] text-xs font-mono text-[#29241e]">
+                        {section.title}
+                      </h3>
+                      <div className="space-y-2.5 font-sans">
+                        {section.questions.map((q, index) => (
+                          <div key={q.id} className="flex justify-between items-start gap-4 text-[13px] leading-relaxed">
+                            <span>
+                              <strong className="font-mono text-xs mr-1.5">Q{section.start + index}.</strong>
+                              {q.question_text}
+                            </span>
+                            <span className="font-mono text-[11px] font-semibold shrink-0 text-[#4b4338]">
+                              [{q.marks} {q.marks === 1 ? 'Mark' : 'Marks'}]
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="text-center font-mono text-[10px] uppercase tracking-[0.2em] border-t border-[#b9af9d] pt-4 text-[#5e5548]">
+                  End of Assessment Paper · Total {mockPaper.assembled_marks} Marks
+                </div>
+              </div>
+            ) : (
+              <div className="folio-inset rounded-xl py-16 px-6 text-center space-y-3">
+                <GraduationCap className="h-7 w-7 text-ink-subtle mx-auto" />
+                <p className="font-serif text-lg text-ink-secondary">Ready to compose an exam folio</p>
+                <p className="text-xs text-ink-muted max-w-sm mx-auto">
+                  Choose a target total and click Assemble Paper to build an exact-mark assessment weighted by historical topic frequency.
+                </p>
+              </div>
+            )}
+          </TiltCard>
+        </BlurFade>
+
+        {/* Historical Question Archive */}
+        <BlurFade delay={0.1}>
+          <div className="folio-card rounded-2xl p-6 space-y-4 no-print">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                  Archive
+                </span>
+                <h3 className="font-serif text-xl font-medium text-ink mt-0.5">
+                  Historical Question Library
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                {pyqs.length} mapped
+              </span>
+            </div>
+
+            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+              {loading ? (
+                <div className="flex justify-center py-8">
+                  <RefreshCw className="h-5 w-5 text-accent animate-spin" />
+                </div>
+              ) : pyqs.length === 0 ? (
+                <p className="text-xs italic text-ink-muted py-4 text-center">
+                  No past questions loaded yet.
+                </p>
+              ) : (
+                pyqs.map((q) => (
+                  <div key={q.id} className="folio-inset rounded-xl p-4 space-y-2 transition-colors hover:border-border-strong">
+                    <div className="flex items-center justify-between font-mono text-[10px]">
+                      <span className="uppercase tracking-[0.14em] text-accent">{q.year}</span>
+                      <span className="text-ink-muted">
+                        {q.marks} {q.marks === 1 ? 'Mark' : 'Marks'} · {q.difficulty}
+                      </span>
+                    </div>
+                    <p className="text-[13px] text-ink leading-relaxed">{q.question_text}</p>
+                    <p className="pt-1.5 font-mono text-[10px] text-ink-subtle" style={{ borderTop: '1px solid var(--border)' }}>
+                      Topic: {getTopicName(q.topic_id)}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </BlurFade>
+      </div>
     </div>
   );
 }

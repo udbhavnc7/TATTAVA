@@ -1,7 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Upload, BookOpen, AlertCircle, CheckCircle, HelpCircle, ArrowRight, Brain, RefreshCw, Layers, Cloud } from 'lucide-react';
+import {
+  Upload, BookOpen, AlertCircle, CheckCircle2, CircleDashed,
+  Brain, RefreshCw, Cloud, Plus, ChevronDown, FileText,
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { Subject, CoverageSummary, Document } from '../types';
 import TiltCard from './TiltCard';
+import CircularGauge from './ui/CircularGauge';
+import NumberTicker from './ui/NumberTicker';
+import BorderBeam from './ui/BorderBeam';
+import BlurFade from './ui/BlurFade';
 
 interface CoverageTrackerProps {
   subjects: Subject[];
@@ -16,7 +24,7 @@ export default function CoverageTracker({
   selectedSubject,
   onSelectSubject,
   onRefreshSubjects,
-  accessToken
+  accessToken,
 }: CoverageTrackerProps) {
   const [coverage, setCoverage] = useState<CoverageSummary | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -24,6 +32,7 @@ export default function CoverageTracker({
   const [newSubName, setNewSubName] = useState('');
   const [newSubCode, setNewSubCode] = useState('');
   const [showAddSubject, setShowAddSubject] = useState(false);
+  const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
 
   // Upload & Pipeline States
   const [isDragging, setIsDragging] = useState(false);
@@ -37,7 +46,7 @@ export default function CoverageTracker({
     chunks_created: number;
     sample_headings: string;
   } | null>(null);
-  
+
   const [classificationResult, setClassificationResult] = useState<{
     subject: string;
     module_number: number;
@@ -86,7 +95,7 @@ export default function CoverageTracker({
       const res = await fetch('/api/subjects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newSubName, code: newSubCode })
+        body: JSON.stringify({ name: newSubName, code: newSubCode }),
       });
       if (res.ok) {
         setNewSubName('');
@@ -99,23 +108,16 @@ export default function CoverageTracker({
     }
   };
 
-  // Drag & Drop Handlers
   const loadPickerLibrary = (): Promise<void> => {
     return new Promise((resolve, reject) => {
       const anyWin = window as any;
       if (anyWin.gapi && anyWin.gapi.load) {
-        anyWin.gapi.load('picker', {
-          callback: resolve,
-          onerror: reject
-        });
+        anyWin.gapi.load('picker', { callback: resolve, onerror: reject });
       } else {
         const checkGapi = setInterval(() => {
           if (anyWin.gapi && anyWin.gapi.load) {
             clearInterval(checkGapi);
-            anyWin.gapi.load('picker', {
-              callback: resolve,
-              onerror: reject
-            });
+            anyWin.gapi.load('picker', { callback: resolve, onerror: reject });
           }
         }, 100);
         setTimeout(() => {
@@ -133,7 +135,7 @@ export default function CoverageTracker({
       setPipelineStep('ingesting');
       setUploadProgress('Opening Google Drive Picker...');
       await loadPickerLibrary();
-      
+
       const anyWin = window as any;
       const pickerOrigin =
         window.location.ancestorOrigins && window.location.ancestorOrigins.length > 0
@@ -150,9 +152,9 @@ export default function CoverageTracker({
             const fileId = file.id;
             const filename = file.name;
             const mimeType = file.mimeType;
-            
+
             setUploadProgress(`Downloading and parsing "${filename}" via Google Drive API...`);
-            
+
             const res = await fetch('/api/drive/ingest', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -161,27 +163,25 @@ export default function CoverageTracker({
                 filename,
                 mimeType,
                 subject_id: selectedSubject.id,
-                accessToken
-              })
+                accessToken,
+              }),
             });
 
             if (!res.ok) throw new Error(await res.text());
             const ingestData = await res.json();
-            
+
             setIngestionResult(ingestData);
             setPipelineStep('classifying');
             setUploadProgress('Running C1 classification prompt against taxonomy schema...');
 
-            // Run real classification so drive-imported docs are folded into
-            // the taxonomy instead of being parked as unassigned chunks.
             try {
               const classifyRes = await fetch('/api/classify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   document_id: ingestData.document_id,
-                  headings: ingestData.sample_headings || 'Engineering course syllabus outline'
-                })
+                  headings: ingestData.sample_headings || 'Engineering course syllabus outline',
+                }),
               });
               if (classifyRes.ok) {
                 const cData = await classifyRes.json();
@@ -193,7 +193,7 @@ export default function CoverageTracker({
                   topic: 'Imported from Google Drive',
                   is_new_topic: false,
                   confidence: 'partial',
-                  note: `Document "${filename}" imported from Google Drive. Classification could not be completed.`
+                  note: `Document "${filename}" imported from Google Drive. Classification could not be completed.`,
                 });
               }
             } catch (classifyErr) {
@@ -204,7 +204,7 @@ export default function CoverageTracker({
                 topic: 'Imported from Google Drive',
                 is_new_topic: false,
                 confidence: 'partial',
-                note: `Document "${filename}" imported from Google Drive. Classification could not be completed.`
+                note: `Document "${filename}" imported from Google Drive. Classification could not be completed.`,
               });
             }
             setPipelineStep('review');
@@ -228,9 +228,7 @@ export default function CoverageTracker({
     setIsDragging(true);
   };
 
-  const handleDragLeave = () => {
-    setIsDragging(false);
-  };
+  const handleDragLeave = () => setIsDragging(false);
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
@@ -252,32 +250,28 @@ export default function CoverageTracker({
     if (!selectedSubject) return;
     setUploading(true);
     setPipelineStep('ingesting');
-    setUploadProgress('Extracting text and calculating page indexes (PyMuPDF hook)...');
+    setUploadProgress('Extracting text and calculating page indexes...');
 
     const formData = new FormData();
     formData.append('file', file);
     formData.append('subject_id', selectedSubject.id);
 
     try {
-      const res = await fetch('/api/ingest', {
-        method: 'POST',
-        body: formData
-      });
+      const res = await fetch('/api/ingest', { method: 'POST', body: formData });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       setIngestionResult(data);
 
-      // Trigger auto classification
       setPipelineStep('classifying');
-      setUploadProgress('Running C1 classification prompt against taxonomy schema...');
-      
+      setUploadProgress('Classifying headings against course taxonomy schema...');
+
       const classifyRes = await fetch('/api/classify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           document_id: data.document_id,
-          headings: data.sample_headings || 'Engineering course syllabus outline'
-        })
+          headings: data.sample_headings || 'Engineering course syllabus outline',
+        }),
       });
       if (!classifyRes.ok) throw new Error(await classifyRes.text());
       const cData = await classifyRes.json();
@@ -293,7 +287,6 @@ export default function CoverageTracker({
   };
 
   const commitToKnowledgeStore = async () => {
-    // Already committed on classify API call, just reset UI and refresh
     setPipelineStep('idle');
     setIngestionResult(null);
     setClassificationResult(null);
@@ -301,399 +294,516 @@ export default function CoverageTracker({
     fetchDocuments();
   };
 
+  const toggleModule = (moduleId: string) => {
+    setCollapsedModules((prev) => ({ ...prev, [moduleId]: !prev[moduleId] }));
+  };
+
   return (
     <div id="coverage-tracker" className="space-y-6">
-      
-      {/* Subject Selection Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-slate-900 border border-slate-800 p-5 rounded-xl shadow-lg">
-        <div className="space-y-1">
-          <label className="text-xs font-mono text-accent-teal uppercase tracking-wider">Select Course Syllabus</label>
-          <div className="flex items-center gap-2">
-            <Layers className="h-5 w-5 text-accent-blue" />
-            <select 
-              value={selectedSubject?.id || ''} 
-              onChange={(e) => {
-                const sub = subjects.find(s => s.id === e.target.value);
-                if (sub) onSelectSubject(sub);
-              }}
-              className="bg-slate-950 text-white font-display text-lg font-semibold border-0 outline-none focus:ring-0 cursor-pointer pr-10"
-            >
-              <option value="" disabled>-- Select Subject --</option>
-              {subjects.map(s => (
-                <option key={s.id} value={s.id}>{s.code} — {s.name}</option>
-              ))}
-            </select>
+      {/* Course Control Ribbon */}
+      <BlurFade delay={0.02}>
+        <div className="folio-card rounded-2xl p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+              Active Course Syllabus
+            </span>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <select
+                aria-label="Select course syllabus"
+                value={selectedSubject?.id || ''}
+                onChange={(e) => {
+                  const sub = subjects.find((s) => s.id === e.target.value);
+                  if (sub) onSelectSubject(sub);
+                }}
+                className="folio-input tattava-select rounded-xl py-2 pl-3.5 font-serif text-xl font-medium cursor-pointer"
+              >
+                <option value="" disabled>
+                  Select subject…
+                </option>
+                {subjects.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} — {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        </div>
 
-        <div className="flex gap-2">
-          <button 
-            onClick={() => setShowAddSubject(!showAddSubject)}
-            className="px-4 py-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg text-xs font-medium font-mono text-slate-300 transition-colors"
-          >
-            {showAddSubject ? 'Cancel' : '+ Add Subject'}
-          </button>
-          {selectedSubject && (
-            <button 
-              onClick={fetchCoverage}
-              className="p-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-300 transition-colors"
-              title="Refresh syllabus coverage"
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowAddSubject(!showAddSubject)}
+              className="folio-btn-ghost flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-mono text-[11px] cursor-pointer"
             >
-              <RefreshCw className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5" />
+              {showAddSubject ? 'Cancel' : 'Add Subject'}
             </button>
-          )}
-        </div>
-      </div>
-
-      {/* Add Subject Section */}
-      {showAddSubject && (
-        <form onSubmit={handleAddSubject} className="p-4 bg-slate-900/60 border border-slate-800 rounded-xl space-y-4 max-w-md">
-          <h3 className="text-sm font-mono text-accent-teal">Add New Subject</h3>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-slate-400 mb-1 font-mono">Code (e.g. CS302)</label>
-              <input 
-                type="text" 
-                placeholder="CS302"
-                value={newSubCode} 
-                onChange={(e) => setNewSubCode(e.target.value)}
-                className="w-full bg-slate-950 text-white border border-slate-800 rounded-lg p-2 text-sm focus:border-accent-blue focus:outline-none"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1 font-mono">Subject Name</label>
-              <input 
-                type="text" 
-                placeholder="Compiler Design"
-                value={newSubName} 
-                onChange={(e) => setNewSubName(e.target.value)}
-                className="w-full bg-slate-950 text-white border border-slate-800 rounded-lg p-2 text-sm focus:border-accent-blue focus:outline-none"
-                required
-              />
-            </div>
+            {selectedSubject && (
+              <button
+                type="button"
+                onClick={fetchCoverage}
+                className="folio-btn-ghost rounded-xl p-2 cursor-pointer"
+                title="Refresh syllabus coverage"
+                aria-label="Refresh syllabus coverage"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-accent' : ''}`} />
+              </button>
+            )}
           </div>
-          <button 
-            type="submit" 
-            className="w-full py-2 bg-accent-blue hover:bg-accent-blue/80 text-white rounded-lg text-xs font-semibold font-mono transition-all"
+        </div>
+      </BlurFade>
+
+      {/* Expandable Add Subject Form */}
+      <AnimatePresence initial={false}>
+        {showAddSubject && (
+          <motion.form
+            onSubmit={handleAddSubject}
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
           >
-            Save Subject
-          </button>
-        </form>
-      )}
+            <div className="folio-card rounded-2xl p-5 max-w-xl space-y-4">
+              <h3 className="font-serif text-lg font-medium text-ink">Register Course</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted mb-1.5">
+                    Code
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="CS302"
+                    value={newSubCode}
+                    onChange={(e) => setNewSubCode(e.target.value)}
+                    className="folio-input w-full rounded-xl px-3 py-2 text-xs font-mono"
+                    required
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted mb-1.5">
+                    Subject Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Compiler Design"
+                    value={newSubName}
+                    onChange={(e) => setNewSubName(e.target.value)}
+                    className="folio-input w-full rounded-xl px-3 py-2 text-xs"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="folio-btn-accent rounded-xl px-4 py-2 font-mono text-xs font-medium cursor-pointer"
+                >
+                  Save Subject
+                </button>
+              </div>
+            </div>
+          </motion.form>
+        )}
+      </AnimatePresence>
 
       {selectedSubject && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
-          {/* Syllabus Progress Card (Left Column) */}
-          <div className="lg:col-span-1 space-y-6">
-            <TiltCard className="bg-slate-900 border border-slate-800 p-6 rounded-2xl flex flex-col items-center justify-center text-center space-y-4 shadow-lg">
-              <h3 className="text-sm font-mono text-slate-400 uppercase tracking-wider panel-pop">Overall Syllabus Coverage</h3>
-              
-              {/* Radial Circle */}
-              <div className="relative w-40 h-40 flex items-center justify-center panel-pop">
-                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-                  <circle cx="50" cy="50" r="40" stroke="rgba(30, 41, 59, 1)" strokeWidth="8" fill="transparent" />
-                  <circle 
-                    cx="50" 
-                    cy="50" 
-                    r="40" 
-                    stroke="url(#progress-gradient)" 
-                    strokeWidth="8" 
-                    fill="transparent" 
-                    strokeDasharray={2 * Math.PI * 40}
-                    strokeDashoffset={2 * Math.PI * 40 * (1 - (coverage?.overall_percentage || 0) / 100)}
-                    strokeLinecap="round"
-                    className="transition-all duration-1000 ease-out"
-                  />
-                  <defs>
-                    <linearGradient id="progress-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#3b82f6" />
-                      <stop offset="100%" stopColor="#14b8a6" />
-                    </linearGradient>
-                  </defs>
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-3xl font-display font-bold text-white">{coverage?.overall_percentage || 0}%</span>
-                  <span className="text-xs font-mono text-slate-400">calibrated completeness</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 w-full pt-4 border-t border-slate-800/60">
-                <div className="text-center p-2 bg-slate-950/40 rounded-lg">
-                  <div className="text-lg font-bold font-mono text-accent-teal">{coverage?.grounded_count || 0}</div>
-                  <div className="text-[10px] text-slate-400 font-mono">Grounded Notes</div>
-                </div>
-                <div className="text-center p-2 bg-slate-950/40 rounded-lg">
-                  <div className="text-lg font-bold font-mono text-accent-blue">{coverage?.partial_count || 0}</div>
-                  <div className="text-[10px] text-slate-400 font-mono">Partial Grounding</div>
-                </div>
-                <div className="text-center p-2 bg-slate-950/40 rounded-lg">
-                  <div className="text-lg font-bold font-mono text-orange-400">{coverage?.needs_review_count || 0}</div>
-                  <div className="text-[10px] text-slate-400 font-mono">Needs Review</div>
-                </div>
-                <div className="text-center p-2 bg-slate-950/40 rounded-lg">
-                  <div className="text-lg font-bold font-mono text-slate-500">{coverage?.missing_count || 0}</div>
-                  <div className="text-[10px] text-slate-400 font-mono">Unmapped Topics</div>
-                </div>
-              </div>
-            </TiltCard>
-
-            {/* Document Library List */}
-            <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4 shadow-lg">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-mono font-bold text-slate-300 uppercase">Knowledge Store Files</h4>
-                <span className="px-2 py-0.5 bg-slate-800 text-[10px] text-slate-400 rounded-full font-mono">{documents.length} ingested</span>
-              </div>
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-2">
-                {documents.length === 0 ? (
-                  <p className="text-xs text-slate-500 italic py-2">No PDF lecture slides uploaded yet.</p>
-                ) : (
-                  documents.map(doc => (
-                    <div key={doc.id} className="flex items-start justify-between p-2.5 bg-slate-950/50 hover:bg-slate-950 border border-slate-800/40 rounded-lg transition-colors">
-                      <div className="space-y-1 min-w-0 pr-2">
-                        <p className="text-xs font-medium text-slate-200 truncate" title={doc.filename}>{doc.filename}</p>
-                        <p className="text-[10px] text-slate-500 font-mono">{new Date(doc.uploaded_at).toLocaleDateString()} · MD5: {doc.content_hash.slice(0, 8)}</p>
-                      </div>
-                      <span className="text-[10px] font-mono text-slate-400 bg-slate-900 border border-slate-800 px-1.5 py-0.5 rounded uppercase">{doc.source_type}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* PDF Ingestion Area & Syllabus Details (Right Columns) */}
-          <div className="lg:col-span-2 space-y-6">
-            
-            {/* INGESTION & PIPELINE ACTIVE DISPLAY */}
-            {pipelineStep !== 'idle' ? (
-              <div className="bg-slate-900 border border-accent-blue/40 p-6 rounded-2xl space-y-5 shadow-2xl relative overflow-hidden animate-fade-in">
-                {/* Visual Accent */}
-                <div className="absolute top-0 right-0 bg-accent-blue/10 px-3 py-1 text-[10px] font-mono text-accent-blue border-l border-b border-accent-blue/30 rounded-bl-lg">
-                  AI Pipeline Active
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Summary Column */}
+          <div className="lg:col-span-4 space-y-6">
+            <BlurFade delay={0.06}>
+              <TiltCard className="folio-card rounded-2xl p-6">
+                <div className="flex items-center justify-between mb-5">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                    Completeness
+                  </span>
+                  <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                    {coverage?.total_topics || 0} topics
+                  </span>
                 </div>
 
-                <div className="flex items-start gap-4">
-                  <div className="p-3 bg-accent-blue/15 text-accent-blue rounded-xl animate-pulse">
-                    <Brain className="h-6 w-6" />
-                  </div>
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-mono font-semibold text-white">Tattva Ingestion & Classification Pipeline</h3>
-                    <p className="text-xs text-slate-400 font-sans">{uploadProgress}</p>
-                  </div>
+                <div className="flex justify-center py-2">
+                  <CircularGauge value={coverage?.overall_percentage || 0} />
                 </div>
 
-                {/* Progress Indicators */}
-                <div className="grid grid-cols-4 gap-2 text-center text-[10px] font-mono">
-                  <div className={`p-2 rounded border ${pipelineStep === 'ingesting' ? 'bg-accent-blue/10 border-accent-blue text-white' : 'bg-slate-950 border-slate-800 text-slate-500'}`}>
-                    1. PDF Parse & Chunk
-                  </div>
-                  <div className={`p-2 rounded border ${pipelineStep === 'classifying' ? 'bg-accent-blue/10 border-accent-blue text-white' : 'bg-slate-950 border-slate-800 text-slate-500'}`}>
-                    2. Vector Embed
-                  </div>
-                  <div className={`p-2 rounded border ${pipelineStep === 'review' ? 'bg-accent-teal/15 border-accent-teal text-white' : 'bg-slate-950 border-slate-800 text-slate-500'}`}>
-                    3. Taxonomy Classify
-                  </div>
-                  <div className="p-2 rounded border bg-slate-950 border-slate-800 text-slate-500">
-                    4. Grounded Notes
-                  </div>
-                </div>
-
-                {/* Show Classification Result for Review */}
-                {pipelineStep === 'review' && classificationResult && (
-                  <div className="space-y-4 border-t border-slate-800/80 pt-4">
-                    <div className="bg-slate-950 border border-slate-800 p-4 rounded-xl space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-mono text-accent-teal">CLASSIFICATION OUTPUT (C1 PROMPT JSON)</span>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${classificationResult.confidence === 'high' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-yellow-500/10 text-yellow-400'}`}>
-                          Confidence: {classificationResult.confidence}
+                <div className="grid grid-cols-2 gap-2.5 mt-6 pt-5" style={{ borderTop: '1px solid var(--border)' }}>
+                  {[
+                    { label: 'Grounded', value: coverage?.grounded_count || 0, color: 'var(--ok)' },
+                    { label: 'Partial', value: coverage?.partial_count || 0, color: 'var(--info)' },
+                    { label: 'Needs Review', value: coverage?.needs_review_count || 0, color: 'var(--warn)' },
+                    { label: 'Unmapped', value: coverage?.missing_count || 0, color: 'var(--ink-subtle)' },
+                  ].map((stat) => (
+                    <div key={stat.label} className="folio-inset rounded-xl p-3">
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: stat.color }}
+                        />
+                        <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-ink-muted">
+                          {stat.label}
                         </span>
                       </div>
-                      
-                      <div className="grid grid-cols-2 gap-4 text-xs">
-                        <div className="space-y-1">
-                          <p className="text-slate-400 font-mono">Target Subject:</p>
-                          <p className="text-white font-medium">{classificationResult.subject}</p>
-                        </div>
-                        <div className="space-y-1">
-                          <p className="text-slate-400 font-mono">Matched Module:</p>
-                          <p className="text-white font-medium">Module {classificationResult.module_number}</p>
-                        </div>
-                        <div className="col-span-2 space-y-1">
-                          <p className="text-slate-400 font-mono">Identified Topic Name:</p>
-                          <p className="text-accent-blue font-semibold">{classificationResult.topic}</p>
-                        </div>
-                        <div className="col-span-2 space-y-1 border-t border-slate-800/60 pt-2">
-                          <p className="text-slate-400 font-mono">Classification Reasoning:</p>
-                          <p className="text-slate-300 italic text-[11px] leading-relaxed">"{classificationResult.note}"</p>
-                        </div>
-                      </div>
+                      <span className="font-display text-2xl text-ink leading-none">
+                        <NumberTicker value={stat.value} />
+                      </span>
                     </div>
+                  ))}
+                </div>
+              </TiltCard>
+            </BlurFade>
 
-                    <div className="flex items-center gap-3">
-                      <button 
-                        onClick={commitToKnowledgeStore}
-                        className="flex-1 py-3 bg-accent-teal hover:bg-accent-teal/80 text-slate-950 text-xs font-mono font-bold rounded-xl transition-all shadow-md hover:scale-[1.01]"
-                      >
-                        Approve & Commit {ingestionResult?.chunks_created} Page Chunks
-                      </button>
-                      <button 
-                        onClick={() => {
-                          setPipelineStep('idle');
-                          setIngestionResult(null);
-                          setClassificationResult(null);
-                        }}
-                        className="px-4 py-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl text-xs font-mono text-slate-400 transition-colors"
-                      >
-                        Discard
-                      </button>
+            {/* Knowledge Store Documents */}
+            <BlurFade delay={0.1}>
+              <div className="folio-card rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                    Source Library
+                  </span>
+                  <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                    {documents.length} files
+                  </span>
+                </div>
+
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {documents.length === 0 ? (
+                    <div className="folio-inset rounded-xl p-4 text-center">
+                      <p className="text-xs text-ink-muted">No lecture PDFs indexed yet.</p>
                     </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* Drag & Drop Upload Zone */
-              <div 
-                onDragOver={handleDragOver}
-                onDragLeave={handleDragLeave}
-                onDrop={handleDrop}
-                className={`border-2 border-dashed rounded-2xl p-6 text-center space-y-3 transition-all ${
-                  isDragging ? 'border-accent-blue bg-accent-blue/5' : 'border-slate-800 bg-slate-900/40 hover:bg-slate-900'
-                }`}
-              >
-                <div className="p-3 bg-slate-950 w-12 h-12 rounded-xl flex items-center justify-center mx-auto border border-slate-800">
-                  <Upload className="h-5 w-5 text-slate-400" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-xs text-white font-medium">Drag & Drop Syllabus or Lecture Notes PDF</p>
-                  <p className="text-[10px] text-slate-400 font-mono">Accepts native exam guides & textbook slide materials</p>
-                </div>
-                <div className="flex items-center justify-center gap-3">
-                  <label className="inline-flex items-center px-4 py-2.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl text-xs font-mono font-medium text-slate-200 cursor-pointer transition-colors shadow-sm">
-                    Browse Local File
-                    <input type="file" accept="application/pdf" onChange={handleFileChange} className="hidden" />
-                  </label>
-                  {accessToken && (
-                    <button
-                      onClick={handleOpenPicker}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-accent-blue/10 hover:bg-accent-blue text-accent-blue hover:text-white border border-accent-blue/20 rounded-xl text-xs font-mono font-medium transition-all shadow-sm cursor-pointer"
-                    >
-                      <Cloud className="h-3.5 w-3.5" />
-                      Google Drive Picker
-                    </button>
+                  ) : (
+                    documents.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="folio-inset flex items-start gap-2.5 rounded-xl p-3 transition-colors hover:border-border-strong"
+                      >
+                        <FileText className="h-4 w-4 text-accent shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="text-xs font-medium text-ink truncate" title={doc.filename}>
+                            {doc.filename}
+                          </p>
+                          <p className="font-mono text-[10px] text-ink-subtle">
+                            {new Date(doc.uploaded_at).toLocaleDateString()} · {doc.content_hash.slice(0, 8)}
+                          </p>
+                        </div>
+                        <span className="rounded px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-ink-muted border border-border shrink-0">
+                          {doc.source_type}
+                        </span>
+                      </div>
+                    ))
                   )}
                 </div>
               </div>
-            )}
+            </BlurFade>
+          </div>
 
-            {/* Modules & Syllabus Breakdown */}
-            <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4 shadow-lg">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wider">Course Syllabus Outline</h3>
-                <span className="text-[10px] font-mono text-slate-400">RAG page-citations ready</span>
-              </div>
+          {/* Right Ingestion & Syllabus Outline */}
+          <div className="lg:col-span-8 space-y-6">
+            <BlurFade delay={0.08}>
+              {pipelineStep !== 'idle' ? (
+                <div className="folio-card relative overflow-hidden rounded-2xl p-6 space-y-5">
+                  <BorderBeam size={180} duration={5} />
 
-              {loading ? (
-                <div className="flex flex-col items-center justify-center py-10 space-y-2">
-                  <RefreshCw className="h-6 w-6 text-slate-400 animate-spin" />
-                  <p className="text-xs text-slate-500 font-mono">Mapping module coverage...</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {coverage?.modules.map(mod => {
-                    const totalModTopics = mod.topics.length;
-                    const groundedCount = mod.topics.filter(t => t.status === 'grounded').length;
-                    const partialCount = mod.topics.filter(t => t.status === 'partial').length;
-                    const reviewCount = mod.topics.filter(t => t.status === 'review').length;
-                    
-                    const groundedPartialCount = groundedCount + partialCount;
-                    const groundedPartialPercent = totalModTopics > 0 ? Math.round((groundedPartialCount / totalModTopics) * 100) : 0;
-
-                    return (
-                      <div key={mod.module_id} className="border border-slate-800/80 bg-slate-950/40 rounded-xl overflow-hidden transition-all hover:border-slate-700/80">
-                        {/* Module Header */}
-                        <div className="p-4 bg-slate-950/80 border-b border-slate-800/60 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <BookOpen className="h-5 w-5 text-accent-blue shrink-0" />
-                            <div className="min-w-0">
-                              <span className="text-xs font-semibold text-slate-100 block truncate" title={mod.title}>{mod.title}</span>
-                              <span className="text-[10px] text-slate-500 font-mono">Module Syllabus Coverage</span>
-                            </div>
-                          </div>
-                          
-                          {/* Syllabus Coverage Progress Section */}
-                          <div className="flex flex-col md:items-end gap-1.5 shrink-0 w-full md:w-60">
-                            <div className="flex justify-between items-center text-[10px] font-mono text-slate-400 w-full">
-                              <span>Coverage Status:</span>
-                              <span className="text-emerald-400 font-bold">{groundedPartialPercent}%</span>
-                            </div>
-                            
-                            <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden relative shadow-inner" title="Grounded or Partial Notes Coverage">
-                              <div 
-                                className="bg-emerald-500 h-full rounded-full transition-all duration-1000 ease-out" 
-                                style={{ width: `${groundedPartialPercent}%` }} 
-                              />
-                            </div>
-                            
-                            <div className="flex justify-between items-center text-[9px] font-mono text-slate-400 w-full">
-                              <span className="flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
-                                {groundedPartialCount} of {totalModTopics} Topics Ready
-                              </span>
-                              {reviewCount > 0 && (
-                                <span className="flex items-center gap-1 text-amber-500">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-                                  {reviewCount} Review
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                      {/* Topic Lists */}
-                      <div className="divide-y divide-slate-900/60 p-2.5 space-y-1 bg-slate-900/10">
-                        {mod.topics.length === 0 ? (
-                          <p className="text-[11px] text-slate-500 italic p-2 font-mono">No mapped topics in this module. Upload syllabus slides to populate.</p>
-                        ) : (
-                          mod.topics.map(topic => (
-                            <div key={topic.id} className="flex items-center justify-between p-2 hover:bg-slate-900/40 rounded-lg transition-colors">
-                              <span className="text-xs text-slate-300 font-sans truncate pr-2">{topic.name}</span>
-                              <div className="flex items-center gap-2 shrink-0">
-                                {topic.notes_count > 0 && (
-                                  <span className="px-1.5 py-0.5 bg-accent-blue/10 text-accent-blue border border-accent-blue/20 rounded-[4px] text-[9px] font-mono">
-                                    {topic.notes_count} Notes
-                                  </span>
-                                )}
-                                <span className={`flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full capitalize ${
-                                  topic.status === 'grounded' ? 'bg-emerald-500/15 text-emerald-400' :
-                                  topic.status === 'partial' ? 'bg-teal-500/15 text-teal-300' :
-                                  topic.status === 'review' ? 'bg-orange-500/15 text-orange-400' :
-                                  'bg-slate-800/60 text-slate-500'
-                                }`}>
-                                  {topic.status === 'grounded' && <CheckCircle className="h-3 w-3" />}
-                                  {topic.status === 'partial' && <CheckCircle className="h-3 w-3" />}
-                                  {topic.status === 'review' && <AlertCircle className="h-3 w-3" />}
-                                  {topic.status === 'missing' && <HelpCircle className="h-3 w-3" />}
-                                  {topic.status === 'review' ? 'Needs Review' : topic.status}
-                                </span>
-                              </div>
-                            </div>
-                          ))
-                        )}
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-start gap-3.5">
+                      <div
+                        className="flex h-10 w-10 items-center justify-center rounded-xl shrink-0"
+                        style={{
+                          backgroundColor: 'var(--accent-soft)',
+                          border: '1px solid var(--accent-border)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        <Brain className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h3 className="font-serif text-xl font-medium text-ink">
+                          Ingestion & Classification
+                        </h3>
+                        <p className="text-xs text-ink-muted mt-0.5">{uploadProgress}</p>
                       </div>
                     </div>
-                  );
-                })}
+                    <span className="rounded-full px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-accent border border-accent-border bg-accent-soft shrink-0">
+                      Pipeline Active
+                    </span>
+                  </div>
+
+                  {/* Step strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      { id: 'ingesting', label: '01 · Parse PDF' },
+                      { id: 'classifying', label: '02 · Classify' },
+                      { id: 'review', label: '03 · Review' },
+                      { id: 'commit', label: '04 · Ready' },
+                    ].map((step) => {
+                      const active = pipelineStep === step.id;
+                      return (
+                        <div
+                          key={step.id}
+                          className="rounded-xl px-3 py-2 text-center font-mono text-[10px] tracking-wide transition-colors"
+                          style={{
+                            backgroundColor: active ? 'var(--accent-soft)' : 'var(--surface-inset)',
+                            border: `1px solid ${active ? 'var(--accent-border)' : 'var(--border)'}`,
+                            color: active ? 'var(--ink)' : 'var(--ink-subtle)',
+                          }}
+                        >
+                          {step.label}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {pipelineStep === 'review' && classificationResult && (
+                    <div className="space-y-4 pt-4" style={{ borderTop: '1px solid var(--border)' }}>
+                      <div className="folio-inset rounded-xl p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-accent">
+                            Classification Output
+                          </span>
+                          <span
+                            className="rounded-full px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider"
+                            style={{
+                              backgroundColor:
+                                classificationResult.confidence === 'high' ? 'var(--ok-soft)' : 'var(--warn-soft)',
+                              color:
+                                classificationResult.confidence === 'high' ? 'var(--ok)' : 'var(--warn)',
+                            }}
+                          >
+                            {classificationResult.confidence} confidence
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                          <div>
+                            <p className="font-mono text-[10px] uppercase text-ink-subtle mb-0.5">Subject</p>
+                            <p className="font-medium text-ink">{classificationResult.subject}</p>
+                          </div>
+                          <div>
+                            <p className="font-mono text-[10px] uppercase text-ink-subtle mb-0.5">Module</p>
+                            <p className="font-medium text-ink">Module {classificationResult.module_number}</p>
+                          </div>
+                          <div className="sm:col-span-2">
+                            <p className="font-mono text-[10px] uppercase text-ink-subtle mb-0.5">Identified Topic</p>
+                            <p className="font-serif text-lg text-ink">{classificationResult.topic}</p>
+                          </div>
+                          <div className="sm:col-span-2 pt-2" style={{ borderTop: '1px solid var(--border)' }}>
+                            <p className="text-xs italic text-ink-muted leading-relaxed">
+                              “{classificationResult.note}”
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={commitToKnowledgeStore}
+                          className="folio-btn-accent flex-1 rounded-xl px-5 py-2.5 font-mono text-xs font-medium cursor-pointer"
+                        >
+                          Commit {ingestionResult?.chunks_created} Page Chunks
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPipelineStep('idle');
+                            setIngestionResult(null);
+                            setClassificationResult(null);
+                          }}
+                          className="folio-btn-ghost rounded-xl px-4 py-2.5 font-mono text-xs cursor-pointer"
+                        >
+                          Discard
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div
+                  onDragOver={handleDragOver}
+                  onDragLeave={handleDragLeave}
+                  onDrop={handleDrop}
+                  className="folio-card rounded-2xl p-8 text-center transition-all"
+                  style={{
+                    borderStyle: 'dashed',
+                    borderColor: isDragging ? 'var(--accent)' : 'var(--border-strong)',
+                    backgroundColor: isDragging ? 'var(--accent-soft)' : 'var(--surface)',
+                  }}
+                >
+                  <div
+                    className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl"
+                    style={{
+                      backgroundColor: 'var(--surface-inset)',
+                      border: '1px solid var(--border)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    <Upload className="h-5 w-5" />
+                  </div>
+                  <p className="font-serif text-xl text-ink">Deposit lecture PDFs or syllabi</p>
+                  <p className="mt-1 text-xs text-ink-muted max-w-md mx-auto">
+                    Drag a document here to index page citations and map topics automatically into your course outline.
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <label className="folio-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 font-mono text-[11px] font-medium cursor-pointer">
+                      Browse Local PDF
+                      <input type="file" accept="application/pdf" onChange={handleFileChange} className="hidden" />
+                    </label>
+                    {accessToken && (
+                      <button
+                        type="button"
+                        onClick={handleOpenPicker}
+                        className="folio-btn-ghost inline-flex items-center gap-2 rounded-xl px-4 py-2 font-mono text-[11px] cursor-pointer"
+                      >
+                        <Cloud className="h-3.5 w-3.5 text-accent" />
+                        Google Drive
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
-            </div>
+            </BlurFade>
 
+            {/* Module Breakdown */}
+            <BlurFade delay={0.12}>
+              <div className="folio-card rounded-2xl p-6 space-y-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                      Curriculum Index
+                    </span>
+                    <h2 className="font-serif text-xl font-medium text-ink mt-0.5">
+                      Course Syllabus Outline
+                    </h2>
+                  </div>
+                  <span className="font-mono text-[10px] text-ink-muted">Citations ready</span>
+                </div>
+
+                {loading ? (
+                  <div className="space-y-3 py-4">
+                    {[1, 2, 3].map((i) => (
+                      <div key={i} className="h-16 rounded-xl skeleton" />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {coverage?.modules.map((mod) => {
+                      const total = mod.topics.length;
+                      const ready = mod.topics.filter((t) => t.status === 'grounded' || t.status === 'partial').length;
+                      const pct = total > 0 ? Math.round((ready / total) * 100) : 0;
+                      const isCollapsed = collapsedModules[mod.module_id];
+
+                      return (
+                        <div key={mod.module_id} className="folio-inset rounded-xl overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => toggleModule(mod.module_id)}
+                            className="flex w-full items-center justify-between gap-4 p-4 text-left transition-colors hover:bg-[var(--surface-hover)] cursor-pointer"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <BookOpen className="h-4 w-4 text-accent shrink-0" />
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-ink truncate">{mod.title}</p>
+                                <p className="font-mono text-[10px] text-ink-muted">
+                                  {ready} of {total} topics grounded
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-3 shrink-0">
+                              <div className="hidden sm:flex items-center gap-2.5 w-32">
+                                <div className="h-1 flex-1 rounded-full bg-border overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full transition-all duration-700"
+                                    style={{ width: `${pct}%`, backgroundColor: 'var(--accent)' }}
+                                  />
+                                </div>
+                                <span className="font-mono text-[11px] tabular-nums text-ink-secondary w-9 text-right">
+                                  {pct}%
+                                </span>
+                              </div>
+                              <ChevronDown
+                                className={`h-4 w-4 text-ink-subtle transition-transform duration-200 ${
+                                  isCollapsed ? '-rotate-90' : ''
+                                }`}
+                              />
+                            </div>
+                          </button>
+
+                          <AnimatePresence initial={false}>
+                            {!isCollapsed && (
+                              <motion.div
+                                initial={{ height: 0, opacity: 0 }}
+                                animate={{ height: 'auto', opacity: 1 }}
+                                exit={{ height: 0, opacity: 0 }}
+                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                className="overflow-hidden"
+                              >
+                                <div
+                                  className="divide-y divide-[var(--border)] px-4"
+                                  style={{ borderTop: '1px solid var(--border)' }}
+                                >
+                                  {mod.topics.length === 0 ? (
+                                    <p className="py-4 text-xs italic text-ink-muted">
+                                      No topics mapped yet. Upload syllabus slides to populate.
+                                    </p>
+                                  ) : (
+                                    mod.topics.map((topic) => (
+                                      <div
+                                        key={topic.id}
+                                        className="flex items-center justify-between gap-3 py-3 text-xs"
+                                      >
+                                        <span className="text-ink-secondary truncate">{topic.name}</span>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                          {topic.notes_count > 0 && (
+                                            <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+                                              {topic.notes_count}n
+                                            </span>
+                                          )}
+                                          <span
+                                            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] capitalize"
+                                            style={{
+                                              backgroundColor:
+                                                topic.status === 'grounded'
+                                                  ? 'var(--ok-soft)'
+                                                  : topic.status === 'partial'
+                                                  ? 'var(--info-soft)'
+                                                  : topic.status === 'review'
+                                                  ? 'var(--warn-soft)'
+                                                  : 'transparent',
+                                              color:
+                                                topic.status === 'grounded'
+                                                  ? 'var(--ok)'
+                                                  : topic.status === 'partial'
+                                                  ? 'var(--info)'
+                                                  : topic.status === 'review'
+                                                  ? 'var(--warn)'
+                                                  : 'var(--ink-subtle)',
+                                              border:
+                                                topic.status === 'missing' ? '1px solid var(--border)' : '1px solid transparent',
+                                            }}
+                                          >
+                                            {topic.status === 'grounded' && <CheckCircle2 className="h-3 w-3" />}
+                                            {topic.status === 'partial' && <CheckCircle2 className="h-3 w-3" />}
+                                            {topic.status === 'review' && <AlertCircle className="h-3 w-3" />}
+                                            {topic.status === 'missing' && <CircleDashed className="h-3 w-3" />}
+                                            {topic.status === 'review' ? 'Needs Review' : topic.status}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    ))
+                                  )}
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </BlurFade>
           </div>
-          
         </div>
       )}
-
     </div>
   );
 }

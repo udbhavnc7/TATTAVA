@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  Cloud, BookOpen, GraduationCap, 
-  RefreshCw, FileText, ArrowRight, AlertCircle, 
-  ExternalLink, UserCheck, ShieldAlert, Link2, FolderPlus, 
-  FolderSymlink, Trash2, FolderOpen
+import {
+  Cloud, BookOpen, GraduationCap, RefreshCw, FileText, ArrowRight,
+  AlertCircle, ExternalLink, UserCheck, ShieldAlert, Link2, FolderPlus,
+  FolderSymlink, Trash2, FolderOpen,
 } from 'lucide-react';
 import { Subject } from '../types';
 import { ClassroomIntegrationService } from '../services/ClassroomIntegrationService';
 import TiltCard from './TiltCard';
+import BlurFade from './ui/BlurFade';
+import BorderBeam from './ui/BorderBeam';
 
 interface WorkspaceHubProps {
   subjects: Subject[];
@@ -53,7 +54,11 @@ interface ClassroomFolder {
 
 const formatSyncTime = (date: Date | null) => {
   if (!date) return 'Never synced';
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' on ' + date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return (
+    date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) +
+    ' · ' +
+    date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+  );
 };
 
 export default function WorkspaceHub({
@@ -63,45 +68,38 @@ export default function WorkspaceHub({
   accessToken,
   onLogin,
   onLogout,
-  onRefreshSubjects
+  onRefreshSubjects,
 }: WorkspaceHubProps) {
-  // Target Subject State for imports
   const [importSubjectId, setImportSubjectId] = useState<string>('');
-
-  // Sync Status States
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null);
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'success' | 'failed'>('idle');
 
-  // Classroom States
   const [courses, setCourses] = useState<ClassroomCourse[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<string>('');
   const [courseMaterials, setCourseMaterials] = useState<ClassroomMaterial[]>([]);
   const [loadingCourses, setLoadingCourses] = useState<boolean>(false);
   const [loadingMaterials, setLoadingMaterials] = useState<boolean>(false);
 
-  // Ingestion States
   const [ingestionStatus, setIngestionStatus] = useState<string>('');
   const [ingestingId, setIngestingId] = useState<string | null>(null);
-  const [importLogs, setImportLogs] = useState<Array<{ name: string; type: string; time: string; status: 'success' | 'failed' }>>([]);
+  const [importLogs, setImportLogs] = useState<
+    Array<{ name: string; type: string; time: string; status: 'success' | 'failed' }>
+  >([]);
 
-  // Mapping States
   const [mappings, setMappings] = useState<ClassroomMapping[]>([]);
   const [loadingMappings, setLoadingMappings] = useState<boolean>(false);
   const [subfolders, setSubfolders] = useState<ClassroomFolder[]>([]);
   const [loadingFolders, setLoadingFolders] = useState<boolean>(false);
 
-  // New Mapping Creation States
   const [selectedMappingCourseId, setSelectedMappingCourseId] = useState<string>('');
   const [selectedMappingSubjectId, setSelectedMappingSubjectId] = useState<string>('');
   const [selectedMappingFolderId, setSelectedMappingFolderId] = useState<string>('');
   const [savingMapping, setSavingMapping] = useState<boolean>(false);
 
-  // Expanded mapping details
   const [expandedMappingId, setExpandedMappingId] = useState<string | null>(null);
   const [expandedMappingFiles, setExpandedMappingFiles] = useState<any[]>([]);
   const [loadingExpandedFiles, setLoadingExpandedFiles] = useState<boolean>(false);
 
-  // Instantiate the Classroom API Service
   const classroomService = useMemo(() => new ClassroomIntegrationService(accessToken), [accessToken]);
 
   const fetchMappings = async () => {
@@ -118,17 +116,14 @@ export default function WorkspaceHub({
   };
 
   useEffect(() => {
-    if (!user) {
-      setMappings([]);
-    }
+    if (!user) setMappings([]);
   }, [user]);
 
   const fetchCourseFolders = async (courseId: string) => {
     if (!accessToken) return;
     setLoadingFolders(true);
     try {
-      const data = await classroomService.fetchCourseFolders(courseId);
-      setSubfolders(data);
+      setSubfolders(await classroomService.fetchCourseFolders(courseId));
     } catch (e) {
       console.error('Failed to fetch course folders:', e);
       setSubfolders([]);
@@ -160,27 +155,25 @@ export default function WorkspaceHub({
 
   const handleSaveMapping = async () => {
     if (!selectedMappingCourseId || !selectedMappingSubjectId) {
-      alert("Please select a Classroom course and a Tattva Subject.");
+      alert('Please select a Classroom course and a Tattva Subject.');
       return;
     }
     setSavingMapping(true);
     try {
-      const course = courses.find(c => c.id === selectedMappingCourseId);
-      const folder = subfolders.find(f => f.id === selectedMappingFolderId);
+      const course = courses.find((c) => c.id === selectedMappingCourseId);
+      const folder = subfolders.find((f) => f.id === selectedMappingFolderId);
 
       await ClassroomIntegrationService.createMapping({
         course_id: selectedMappingCourseId,
         course_name: course ? course.name : 'Unknown Course',
         subject_id: selectedMappingSubjectId,
         folder_id: selectedMappingFolderId || undefined,
-        folder_name: folder ? folder.name : (selectedMappingFolderId ? 'Mapped Subfolder' : undefined)
+        folder_name: folder ? folder.name : selectedMappingFolderId ? 'Mapped Subfolder' : undefined,
       });
-      
+
       await fetchMappings();
-      
-      setIngestionStatus(`Successfully mapped "${course?.name || 'Classroom Course'}" to Academic Subject.`);
+      setIngestionStatus(`Mapped "${course?.name || 'Classroom Course'}" to target subject.`);
     } catch (e: any) {
-      console.error(e);
       alert('Failed to save mapping: ' + e.message);
     } finally {
       setSavingMapping(false);
@@ -190,14 +183,13 @@ export default function WorkspaceHub({
   const handleDeleteMapping = async (id: string) => {
     try {
       await ClassroomIntegrationService.deleteMapping(id);
-      setMappings(prev => prev.filter(m => m.id !== id));
+      setMappings((prev) => prev.filter((m) => m.id !== id));
       if (expandedMappingId === id) {
         setExpandedMappingId(null);
         setExpandedMappingFiles([]);
       }
-      setIngestionStatus("Classroom-to-Subject mapping successfully removed.");
+      setIngestionStatus('Mapping removed.');
     } catch (e: any) {
-      console.error(e);
       alert('Failed to delete mapping: ' + e.message);
     }
   };
@@ -206,8 +198,7 @@ export default function WorkspaceHub({
     if (!accessToken) return;
     setLoadingExpandedFiles(true);
     try {
-      const data = await classroomService.fetchMappedFiles(mappingId);
-      setExpandedMappingFiles(data);
+      setExpandedMappingFiles(await classroomService.fetchMappedFiles(mappingId));
     } catch (e) {
       console.error('Failed to fetch files in mapped folder:', e);
       setExpandedMappingFiles([]);
@@ -224,24 +215,23 @@ export default function WorkspaceHub({
     }
   }, [expandedMappingId]);
 
-  const handleSyncMappedFile = async (mapping: ClassroomMapping, fileId: string, filename: string, mimeType: string) => {
-    setIngestionStatus(`Importing and chunking "${filename}" into subject...`);
+  const handleSyncMappedFile = async (
+    mapping: ClassroomMapping,
+    fileId: string,
+    filename: string,
+    mimeType: string
+  ) => {
+    setIngestionStatus(`Importing "${filename}"…`);
     setIngestingId(fileId);
     try {
       const res = await fetch('/api/drive/ingest', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`
+          Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({
-          fileId,
-          filename,
-          mimeType,
-          subject_id: mapping.subject_id
-        })
+        body: JSON.stringify({ fileId, filename, mimeType, subject_id: mapping.subject_id }),
       });
-
       if (!res.ok) {
         const raw = await res.text();
         let message = `Sync failed (HTTP ${res.status})`;
@@ -249,23 +239,21 @@ export default function WorkspaceHub({
           const errBody = JSON.parse(raw);
           if (errBody?.error) message = errBody.error;
         } catch {
-          // non-JSON error body
+          /* non-JSON */
         }
         throw new Error(message);
       }
       const data = await res.json();
-
-      setImportLogs(prev => [
-        { name: filename, type: 'Sync Folder File', time: new Date().toLocaleTimeString(), status: 'success' },
-        ...prev
+      setImportLogs((prev) => [
+        { name: filename, type: 'Folder Sync', time: new Date().toLocaleTimeString(), status: 'success' },
+        ...prev,
       ]);
-      setIngestionStatus(`Success! Synced "${filename}" and created ${data?.chunks_created ?? 0} vector chunks.`);
+      setIngestionStatus(`Synced "${filename}" (${data?.chunks_created ?? 0} chunks).`);
       onRefreshSubjects();
     } catch (err: any) {
-      console.error(err);
-      setImportLogs(prev => [
-        { name: filename, type: 'Sync Folder File', time: new Date().toLocaleTimeString(), status: 'failed' },
-        ...prev
+      setImportLogs((prev) => [
+        { name: filename, type: 'Folder Sync', time: new Date().toLocaleTimeString(), status: 'failed' },
+        ...prev,
       ]);
       setIngestionStatus(`Sync failed: ${err.message}`);
     } finally {
@@ -273,14 +261,10 @@ export default function WorkspaceHub({
     }
   };
 
-  // Default target subject
   useEffect(() => {
-    if (selectedSubject && !importSubjectId) {
-      setImportSubjectId(selectedSubject.id);
-    }
+    if (selectedSubject && !importSubjectId) setImportSubjectId(selectedSubject.id);
   }, [selectedSubject]);
 
-  // Fetch Classroom courses once token is available
   useEffect(() => {
     if (accessToken) {
       setSyncState('syncing');
@@ -289,10 +273,7 @@ export default function WorkspaceHub({
           setLastSyncTime(new Date());
           setSyncState('success');
         })
-        .catch((err) => {
-          console.error('Initial sync failed:', err);
-          setSyncState('failed');
-        });
+        .catch(() => setSyncState('failed'));
     } else {
       setCourses([]);
       setSelectedCourseId('');
@@ -300,13 +281,9 @@ export default function WorkspaceHub({
     }
   }, [accessToken]);
 
-  // Fetch course materials when a course is selected
   useEffect(() => {
     if (selectedCourseId && accessToken) {
-      fetchCourseMaterials(selectedCourseId).catch((e) => {
-        console.error('Failed to load course materials:', e);
-        setCourseMaterials([]);
-      });
+      fetchCourseMaterials(selectedCourseId).catch(() => setCourseMaterials([]));
     } else {
       setCourseMaterials([]);
     }
@@ -317,12 +294,9 @@ export default function WorkspaceHub({
     try {
       const data = await classroomService.fetchCourses();
       setCourses(data);
-      setSelectedCourseId(prev =>
-        prev && data.some(c => c.id === prev) ? prev : (data.length > 0 ? data[0].id : '')
+      setSelectedCourseId((prev) =>
+        prev && data.some((c) => c.id === prev) ? prev : data.length > 0 ? data[0].id : ''
       );
-    } catch (e: any) {
-      console.error('Failed to fetch Classroom courses:', e);
-      throw e;
     } finally {
       setLoadingCourses(false);
     }
@@ -331,38 +305,27 @@ export default function WorkspaceHub({
   const fetchCourseMaterials = async (courseId: string) => {
     setLoadingMaterials(true);
     try {
-      const data = await classroomService.fetchCourseMaterials(courseId);
-      setCourseMaterials(data);
-    } catch (e: any) {
-      console.error('Failed to fetch course materials:', e);
-      throw e;
+      setCourseMaterials(await classroomService.fetchCourseMaterials(courseId));
     } finally {
       setLoadingMaterials(false);
     }
   };
 
-  // Google Picker Implementation
   const loadPickerLibrary = (): Promise<void> => {
     return new Promise((resolve, reject) => {
       const anyWin = window as any;
       if (anyWin.gapi && anyWin.gapi.load) {
-        anyWin.gapi.load('picker', {
-          callback: resolve,
-          onerror: reject
-        });
+        anyWin.gapi.load('picker', { callback: resolve, onerror: reject });
       } else {
         const checkGapi = setInterval(() => {
           if (anyWin.gapi && anyWin.gapi.load) {
             clearInterval(checkGapi);
-            anyWin.gapi.load('picker', {
-              callback: resolve,
-              onerror: reject
-            });
+            anyWin.gapi.load('picker', { callback: resolve, onerror: reject });
           }
         }, 100);
         setTimeout(() => {
           clearInterval(checkGapi);
-          reject(new Error('Google Client API (gapi) script could not be loaded. Please reload the page.'));
+          reject(new Error('Google Client API (gapi) script could not be loaded.'));
         }, 6000);
       }
     });
@@ -370,18 +333,16 @@ export default function WorkspaceHub({
 
   const handleOpenPicker = async () => {
     if (!accessToken) {
-      alert("Please sign in to Google Workspace first.");
+      alert('Please sign in to Google Workspace first.');
       return;
     }
     if (!importSubjectId) {
-      alert("Please select a target subject to import files into.");
+      alert('Please select a target subject to import files into.');
       return;
     }
-
     try {
-      setIngestionStatus('Opening Google Picker...');
+      setIngestionStatus('Opening Google Picker…');
       await loadPickerLibrary();
-      
       const anyWin = window as any;
       const pickerOrigin =
         window.location.ancestorOrigins && window.location.ancestorOrigins.length > 0
@@ -395,11 +356,7 @@ export default function WorkspaceHub({
         .setCallback(async (data: any) => {
           if (data.action === anyWin.google.picker.Action.PICKED) {
             const file = data.docs[0];
-            const fileId = file.id;
-            const filename = file.name;
-            const mimeType = file.mimeType;
-            
-            await handleImportDriveFile(fileId, filename, mimeType);
+            await handleImportDriveFile(file.id, file.name, file.mimeType);
           } else if (data.action === anyWin.google.picker.Action.CANCEL) {
             setIngestionStatus('');
           }
@@ -407,31 +364,23 @@ export default function WorkspaceHub({
         .build();
       picker.setVisible(true);
     } catch (err: any) {
-      console.error('Picker initialization failed:', err);
       alert('Could not initialize Google Picker: ' + err.message);
       setIngestionStatus('');
     }
   };
 
-  // Google Drive File Ingestion
   const handleImportDriveFile = async (fileId: string, filename: string, mimeType: string) => {
-    setIngestionStatus(`Downloading and chunking "${filename}"...`);
+    setIngestionStatus(`Downloading and chunking "${filename}"…`);
     setIngestingId(fileId);
     try {
       const res = await fetch('/api/drive/ingest', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`
+          Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({
-          fileId,
-          filename,
-          mimeType,
-          subject_id: importSubjectId
-        })
+        body: JSON.stringify({ fileId, filename, mimeType, subject_id: importSubjectId }),
       });
-
       if (!res.ok) {
         const raw = await res.text();
         let message = `Import failed (HTTP ${res.status})`;
@@ -439,24 +388,21 @@ export default function WorkspaceHub({
           const errBody = JSON.parse(raw);
           if (errBody?.error) message = errBody.error;
         } catch {
-          // non-JSON error body
+          /* non-JSON */
         }
         throw new Error(message);
       }
       const data = await res.json();
-      
-      // Log successful import
-      setImportLogs(prev => [
+      setImportLogs((prev) => [
         { name: filename, type: 'Drive File', time: new Date().toLocaleTimeString(), status: 'success' },
-        ...prev
+        ...prev,
       ]);
-      setIngestionStatus(`Success! Ingested ${data?.pages_processed ?? 0} pages and created ${data?.chunks_created ?? 0} vectors.`);
+      setIngestionStatus(`Ingested ${data?.pages_processed ?? 0} pages (${data?.chunks_created ?? 0} vectors).`);
       onRefreshSubjects();
     } catch (err: any) {
-      console.error(err);
-      setImportLogs(prev => [
+      setImportLogs((prev) => [
         { name: filename, type: 'Drive File', time: new Date().toLocaleTimeString(), status: 'failed' },
-        ...prev
+        ...prev,
       ]);
       setIngestionStatus(`Import failed: ${err.message}`);
     } finally {
@@ -464,21 +410,19 @@ export default function WorkspaceHub({
     }
   };
 
-  // Classroom Coursework to PYQ Exam Questions
   const handleImportCoursework = async (material: ClassroomMaterial) => {
     if (!importSubjectId) {
-      alert("Please select a target subject to import questions into.");
+      alert('Please select a target subject to import questions into.');
       return;
     }
-    const targetSubject = subjects.find(s => s.id === importSubjectId);
+    const targetSubject = subjects.find((s) => s.id === importSubjectId);
     if (!targetSubject) return;
 
-    setIngestionStatus(`Parsing and mapping classroom assignment to ${targetSubject.code}...`);
+    setIngestionStatus(`Mapping assignment to ${targetSubject.code}…`);
     setIngestingId(material.id);
 
     try {
       const questionText = `${material.title}\n\nDescription:\n${material.description || 'No supplementary details provided.'}\n\n*Source: Google Classroom / Coursework Assignment*`;
-      
       const res = await fetch('/api/pyqs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -486,10 +430,9 @@ export default function WorkspaceHub({
           subject_id: importSubjectId,
           year: new Date().getFullYear(),
           question_text: questionText,
-          marks: 10 // Assignments maps to a 10-mark complex item by default
-        })
+          marks: 10,
+        }),
       });
-
       if (!res.ok) {
         const raw = await res.text();
         let message = `Mapping failed (HTTP ${res.status})`;
@@ -497,23 +440,21 @@ export default function WorkspaceHub({
           const errBody = JSON.parse(raw);
           if (errBody?.error) message = errBody.error;
         } catch {
-          // non-JSON error body
+          /* non-JSON */
         }
         throw new Error(message);
       }
-      
-      setImportLogs(prev => [
-        { name: material.title, type: 'Classroom Assignment', time: new Date().toLocaleTimeString(), status: 'success' },
-        ...prev
+      setImportLogs((prev) => [
+        { name: material.title, type: 'Assignment', time: new Date().toLocaleTimeString(), status: 'success' },
+        ...prev,
       ]);
-      setIngestionStatus(`Success! Added "${material.title}" as an active exam question in ${targetSubject.code}.`);
+      setIngestionStatus(`Added "${material.title}" to ${targetSubject.code} PYQ archive.`);
     } catch (err: any) {
-      console.error(err);
-      setImportLogs(prev => [
-        { name: material.title, type: 'Classroom Assignment', time: new Date().toLocaleTimeString(), status: 'failed' },
-        ...prev
+      setImportLogs((prev) => [
+        { name: material.title, type: 'Assignment', time: new Date().toLocaleTimeString(), status: 'failed' },
+        ...prev,
       ]);
-      setIngestionStatus(`Mapping coursework failed: ${err.message}`);
+      setIngestionStatus(`Mapping failed: ${err.message}`);
     } finally {
       setIngestingId(null);
     }
@@ -522,315 +463,313 @@ export default function WorkspaceHub({
   const handleManualSync = async () => {
     if (syncState === 'syncing') return;
     setSyncState('syncing');
-    setIngestionStatus('Initiating full academic workspace synchronization...');
+    setIngestionStatus('Synchronizing academic workspace…');
     try {
       if (accessToken) {
         await fetchCourses();
-        if (selectedCourseId) {
-          await fetchCourseMaterials(selectedCourseId);
-        }
+        if (selectedCourseId) await fetchCourseMaterials(selectedCourseId);
       }
       await fetchMappings();
-      if (expandedMappingId && accessToken) {
-        await fetchExpandedMappingFiles(expandedMappingId);
-      }
+      if (expandedMappingId && accessToken) await fetchExpandedMappingFiles(expandedMappingId);
       onRefreshSubjects();
       setLastSyncTime(new Date());
       setSyncState('success');
-      setIngestionStatus('Workspace synchronization completed successfully.');
-      setImportLogs(prev => [
-        { name: 'Full Workspace Sync', type: 'Manual Sync', time: new Date().toLocaleTimeString(), status: 'success' },
-        ...prev
+      setIngestionStatus('Workspace synchronized.');
+      setImportLogs((prev) => [
+        { name: 'Full Workspace Sync', type: 'Manual', time: new Date().toLocaleTimeString(), status: 'success' },
+        ...prev,
       ]);
     } catch (err: any) {
-      console.error('Workspace sync failed:', err);
       setSyncState('failed');
-      setIngestionStatus(`Workspace sync failed: ${err.message}`);
-      setImportLogs(prev => [
-        { name: 'Full Workspace Sync', type: 'Manual Sync', time: new Date().toLocaleTimeString(), status: 'failed' },
-        ...prev
+      setIngestionStatus(`Sync failed: ${err.message}`);
+      setImportLogs((prev) => [
+        { name: 'Full Workspace Sync', type: 'Manual', time: new Date().toLocaleTimeString(), status: 'failed' },
+        ...prev,
       ]);
     }
   };
 
+  const syncDotColor =
+    syncState === 'syncing'
+      ? 'var(--info)'
+      : syncState === 'success'
+      ? 'var(--ok)'
+      : syncState === 'failed'
+      ? 'var(--danger)'
+      : 'var(--ink-subtle)';
+
   return (
     <div id="workspace-hub" className="space-y-6">
-      
-      {/* Target Subject Selector */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-5 rounded-xl shadow-lg">
-        <div className="space-y-1">
-          <label className="text-xs font-mono text-accent-teal uppercase tracking-wider">Target Academic Course</label>
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-5 w-5 text-accent-blue" />
-            <select 
-              value={importSubjectId} 
+      {/* Target Course Header */}
+      <BlurFade delay={0.02}>
+        <div className="folio-card rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+              Target Course for Imports
+            </span>
+            <select
+              aria-label="Target academic course"
+              value={importSubjectId}
               onChange={(e) => setImportSubjectId(e.target.value)}
-              className="bg-slate-950 text-white font-display text-base font-semibold border-0 outline-none focus:ring-0 cursor-pointer pr-10"
+              className="folio-input tattava-select rounded-xl py-2 pl-3.5 font-serif text-xl font-medium cursor-pointer"
             >
-              <option value="" disabled>-- Select Subject for Imports --</option>
-              {subjects.map(s => (
-                <option key={s.id} value={s.id}>{s.code} — {s.name}</option>
+              <option value="" disabled>
+                Select subject…
+              </option>
+              {subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.code} — {s.name}
+                </option>
               ))}
             </select>
           </div>
-        </div>
 
-        {user && (
-          <div className="flex items-center gap-3 bg-slate-950 border border-slate-800/80 p-2.5 rounded-xl">
-            <div className="text-right">
-              <p className="text-[10px] font-mono text-[#D4AF37] uppercase tracking-wider font-bold">Workspace Active</p>
-              <p className="text-xs text-slate-300 font-medium truncate max-w-[180px]">{user.email}</p>
+          {user && (
+            <div className="folio-inset flex items-center gap-3 rounded-xl px-4 py-2.5">
+              <div className="text-right min-w-0">
+                <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ok">Connected</p>
+                <p className="text-xs font-medium text-ink truncate max-w-[180px]">{user.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="folio-btn-ghost rounded-lg px-3 py-1.5 font-mono text-[10px] cursor-pointer"
+              >
+                Disconnect
+              </button>
             </div>
-            <button 
-              onClick={onLogout}
-              className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[10px] font-mono text-slate-400 rounded-lg transition-colors"
-            >
-              Disconnect
-            </button>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      </BlurFade>
 
       {!user ? (
-        /* Landing/Auth Required State */
-        <TiltCard intensity={6} className="bg-slate-900 border border-slate-800/80 rounded-2xl p-8 md:p-12 text-center max-w-2xl mx-auto space-y-6 shadow-xl animate-fade-in">
-          <div className="w-16 h-16 bg-gradient-to-br from-[#D4AF37] to-amber-600 rounded-2xl flex items-center justify-center mx-auto shadow-lg shadow-amber-500/10" style={{ transform: 'translateZ(30px)' }}>
-            <Cloud className="h-8 w-8 text-black" />
-          </div>
-          
-          <div className="space-y-2">
-            <h2 className="text-xl font-serif text-white tracking-wide">Sync Your Academic Workspace</h2>
-            <p className="text-sm text-slate-400 leading-relaxed font-sans max-w-md mx-auto">
-              Link Tattva with Google Workspace to automatically fetch reference coursework, parse lecture slides via Google Picker, and import homework assignments from Google Classroom.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3 max-w-md mx-auto py-2">
-            <div className="p-3 bg-slate-950/60 border border-slate-800/50 rounded-xl space-y-1">
-              <Cloud className="h-4 w-4 text-accent-blue mx-auto" />
-              <p className="text-[10px] font-mono text-slate-300">Google Drive</p>
-            </div>
-            <div className="p-3 bg-slate-950/60 border border-slate-800/50 rounded-xl space-y-1">
-              <FileText className="h-4 w-4 text-accent-teal mx-auto" />
-              <p className="text-[10px] font-mono text-slate-300">Google Picker</p>
-            </div>
-            <div className="p-3 bg-slate-950/60 border border-slate-800/50 rounded-xl space-y-1">
-              <GraduationCap className="h-4 w-4 text-[#D4AF37] mx-auto" />
-              <p className="text-[10px] font-mono text-slate-300">Classroom Sync</p>
-            </div>
-          </div>
-
-          <div className="pt-2">
-            <button 
-              onClick={onLogin}
-              className="inline-flex items-center gap-3 px-6 py-3 bg-white hover:bg-slate-100 text-slate-900 rounded-xl font-mono text-xs font-bold transition-all shadow-lg shadow-white/5 active:scale-[0.98]"
-            >
-              <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" className="h-4 w-4">
-                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
-                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
-                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
-                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
-              </svg>
-              Sign in with Google
-            </button>
-          </div>
-        </TiltCard>
-      ) : (
-        /* Workspace Connected Workspace View */
-        <div className="space-y-6 animate-fade-in">
-          {/* Quick Sync Status Dashboard Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-4 rounded-xl shadow-lg">
-            <div className="flex items-center gap-3">
-              <div className="relative flex items-center justify-center">
-                <div className={`w-3.5 h-3.5 rounded-full ${
-                  syncState === 'syncing' 
-                    ? 'bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.6)] animate-pulse' 
-                    : syncState === 'success' 
-                    ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)] animate-pulse' 
-                    : syncState === 'failed' 
-                    ? 'bg-rose-500 shadow-[0_0_8px_rgba(239,68,68,0.6)] animate-pulse' 
-                    : 'bg-slate-700'
-                }`} />
+        <BlurFade delay={0.07}>
+          <TiltCard className="folio-card rounded-2xl p-10 md:p-14 text-center max-w-2xl mx-auto" intensity={3}>
+            <div className="space-y-6 mx-auto max-w-md">
+              <div
+                className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  border: '1px solid var(--accent-border)',
+                  color: 'var(--accent)',
+                }}
+              >
+                <Cloud className="h-6 w-6" />
               </div>
-              <div>
-                <p className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">Workspace Sync Status</p>
-                <div className="text-xs font-semibold text-white flex items-center gap-1.5 flex-wrap">
-                  <span className={syncState === 'syncing' ? 'text-blue-400' : syncState === 'success' ? 'text-emerald-400' : syncState === 'failed' ? 'text-rose-400' : 'text-slate-400'}>
-                    {syncState === 'syncing' ? 'Syncing Classroom & Drive...' : syncState === 'success' ? 'Synchronized' : syncState === 'failed' ? 'Sync Error' : 'Not Synced Yet'}
-                  </span>
-                  <span className="text-slate-500 font-normal hidden sm:inline">•</span>
-                  <span className="text-slate-400 font-normal">Last Refreshed: {formatSyncTime(lastSyncTime)}</span>
-                </div>
+
+              <div className="space-y-2">
+                <h2 className="font-serif text-3xl font-medium text-ink">
+                  Connect Google Workspace
+                </h2>
+                <p className="text-xs text-ink-muted leading-relaxed">
+                  Optional sync to import lecture slides from Google Drive and map Classroom assignments directly into your exam archive.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 py-1">
+                {[
+                  { icon: Cloud, label: 'Drive' },
+                  { icon: FileText, label: 'Picker' },
+                  { icon: GraduationCap, label: 'Classroom' },
+                ].map(({ icon: Icon, label }) => (
+                  <div key={label} className="folio-inset rounded-xl p-3 space-y-1.5">
+                    <Icon className="h-4 w-4 text-accent mx-auto" />
+                    <p className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
+                      {label}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={onLogin}
+                className="folio-btn-primary inline-flex items-center justify-center gap-2.5 rounded-xl px-6 py-3 font-mono text-xs font-medium cursor-pointer"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" className="h-4 w-4">
+                  <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                  <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                  <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                  <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+                </svg>
+                Sign in with Google
+              </button>
+            </div>
+          </TiltCard>
+        </BlurFade>
+      ) : (
+        <div className="space-y-6">
+          {/* Sync Status Strip */}
+          <div className="folio-card relative overflow-hidden rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {syncState === 'syncing' && <BorderBeam size={140} duration={3.5} />}
+            <div className="flex items-center gap-3">
+              <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: syncDotColor }} />
+              <div className="text-xs">
+                <p className="font-medium text-ink">
+                  {syncState === 'syncing'
+                    ? 'Syncing Classroom & Drive…'
+                    : syncState === 'success'
+                    ? 'Synchronized'
+                    : syncState === 'failed'
+                    ? 'Sync Error'
+                    : 'Idle'}
+                </p>
+                <p className="font-mono text-[10px] text-ink-muted">{formatSyncTime(lastSyncTime)}</p>
               </div>
             </div>
             <button
+              type="button"
               onClick={handleManualSync}
               disabled={syncState === 'syncing'}
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-950 hover:bg-slate-800 border border-slate-850 hover:border-slate-700 disabled:opacity-40 text-xs font-mono text-slate-300 hover:text-white rounded-lg transition-all active:scale-[0.98] cursor-pointer"
+              className="folio-btn-ghost rounded-xl px-3.5 py-2 font-mono text-[11px] flex items-center gap-2 disabled:opacity-45 cursor-pointer"
             >
-              <RefreshCw className={`h-3 w-3 text-accent-teal ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 text-accent ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
               Manual Sync
             </button>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          
-          {/* Main Controls Panel (Left Col) */}
-          <div className="lg:col-span-8 space-y-6">
-            
-            {/* INGESTION PROGRESS DISPLAYER */}
-            {ingestionStatus && (
-              <div className="bg-slate-900 border border-accent-blue/30 p-4 rounded-xl flex items-center justify-between gap-4 animate-pulse">
-                <div className="flex items-center gap-3">
-                  <RefreshCw className="h-4 w-4 text-accent-teal animate-spin" />
-                  <span className="text-xs font-mono text-slate-300">{ingestionStatus}</span>
-                </div>
-                <button 
-                  onClick={() => setIngestionStatus('')}
-                  className="text-[10px] font-mono text-slate-500 hover:text-slate-300"
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8 space-y-6">
+              {ingestionStatus && (
+                <div
+                  className="rounded-xl px-4 py-3 flex items-center justify-between gap-3"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    border: '1px solid var(--accent-border)',
+                  }}
                 >
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-            {/* Google Drive & Picker Module */}
-            <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4 shadow-lg">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-accent-blue/10 text-accent-blue rounded-xl">
-                  <Cloud className="h-5 w-5" />
+                  <span className="font-mono text-[11px] text-ink flex items-center gap-2">
+                    <RefreshCw className="h-3.5 w-3.5 text-accent animate-spin shrink-0" />
+                    {ingestionStatus}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIngestionStatus('')}
+                    className="font-mono text-[10px] text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
                 </div>
-                <div>
-                  <h3 className="text-sm font-semibold font-mono text-white">Google Drive Importer</h3>
-                  <p className="text-[11px] text-slate-400 font-sans">Pick textbook guides or lecture slides using Google Picker</p>
-                </div>
-              </div>
+              )}
 
-              <div className="p-4 bg-slate-950 rounded-xl border border-slate-850 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="space-y-1 max-w-md">
-                  <p className="text-xs text-white font-medium">Browse files securely on Google Drive</p>
-                  <p className="text-[10px] text-slate-400 font-sans">Imports PDFs or native Google Docs directly into the RAG vector store for the selected subject.</p>
-                </div>
-                <button 
-                  onClick={handleOpenPicker}
-                  className="w-full sm:w-auto px-4 py-2.5 bg-accent-blue hover:bg-accent-blue/80 text-white font-mono text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2 shrink-0"
-                >
-                  <Cloud className="h-3.5 w-3.5" />
-                  Open Google Picker
-                </button>
-              </div>
-            </div>
-
-            {/* Google Classroom Integration Module */}
-            <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-5 shadow-lg">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-emerald-500/10 text-emerald-400 rounded-xl">
-                    <GraduationCap className="h-5 w-5" />
+              {/* Drive Picker */}
+              <div className="folio-card rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-3">
+                    <Cloud className="h-5 w-5 text-accent" />
+                    <div>
+                      <h3 className="font-serif text-xl font-medium text-ink">Google Drive Importer</h3>
+                      <p className="text-xs text-ink-muted">Import PDFs or Google Docs directly into your vector store.</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-sm font-semibold font-mono text-white">Google Classroom Syllabi Sync</h3>
-                    <p className="text-[11px] text-slate-400 font-sans">Pull course reference notes, lecture slide attachments, or coursework assignments</p>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenPicker}
+                    className="folio-btn-accent rounded-xl px-4 py-2 font-mono text-[11px] font-medium flex items-center gap-2 cursor-pointer"
+                  >
+                    <Cloud className="h-3.5 w-3.5" />
+                    Open Picker
+                  </button>
                 </div>
-
-                <button 
-                  onClick={fetchCourses}
-                  disabled={loadingCourses}
-                  className="p-1.5 bg-slate-950 hover:bg-slate-800 text-slate-400 rounded-lg transition-colors border border-slate-850"
-                  title="Reload Google Classroom courses"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${loadingCourses ? 'animate-spin text-accent-teal' : ''}`} />
-                </button>
               </div>
 
-              {loadingCourses ? (
-                <div className="flex flex-col items-center justify-center py-8 space-y-2">
-                  <RefreshCw className="h-5 w-5 text-slate-400 animate-spin" />
-                  <p className="text-xs text-slate-500 font-mono">Syncing Class rosters & courses...</p>
+              {/* Classroom Feed */}
+              <div className="folio-card rounded-2xl p-6 space-y-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <GraduationCap className="h-5 w-5 text-accent" />
+                    <div>
+                      <h3 className="font-serif text-xl font-medium text-ink">Classroom Syllabi Feed</h3>
+                      <p className="text-xs text-ink-muted">Pull reference handouts or map assignments as PYQs.</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchCourses}
+                    disabled={loadingCourses}
+                    className="folio-btn-ghost rounded-lg p-2 cursor-pointer"
+                    aria-label="Reload Classroom courses"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${loadingCourses ? 'animate-spin text-accent' : ''}`} />
+                  </button>
                 </div>
-              ) : courses.length === 0 ? (
-                <div className="p-4 bg-slate-950 border border-slate-850 rounded-xl text-center space-y-2">
-                  <ShieldAlert className="h-5 w-5 text-slate-500 mx-auto" />
-                  <p className="text-xs text-slate-400 font-mono">No active Google Classroom courses detected.</p>
-                  <p className="text-[10px] text-slate-500 font-sans">Ensure you are logged in with the student/teacher email linked to Google Classroom classes.</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {/* Classroom Course Dropdown */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">Connected Classroom Course</label>
+
+                {loadingCourses ? (
+                  <div className="py-10 text-center font-mono text-xs text-ink-muted">Loading courses…</div>
+                ) : courses.length === 0 ? (
+                  <div className="folio-inset rounded-xl p-6 text-center space-y-1.5">
+                    <ShieldAlert className="h-5 w-5 text-ink-subtle mx-auto" />
+                    <p className="text-xs text-ink-secondary">No active Classroom courses detected.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
                     <select
+                      aria-label="Classroom course"
                       value={selectedCourseId}
                       onChange={(e) => setSelectedCourseId(e.target.value)}
-                      className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl p-3 text-xs focus:border-accent-blue focus:ring-0 cursor-pointer"
+                      className="folio-input tattava-select w-full rounded-xl py-2.5 pl-3 text-xs cursor-pointer"
                     >
-                      {courses.map(c => (
-                        <option key={c.id} value={c.id}>{c.name} {c.section ? `(${c.section})` : ''}</option>
+                      {courses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} {c.section ? `(${c.section})` : ''}
+                        </option>
                       ))}
                     </select>
-                  </div>
 
-                  {/* Materials / Coursework Feed */}
-                  <div className="space-y-2">
-                    <h4 className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">Classroom Academic Resources Feed</h4>
-                    
                     {loadingMaterials ? (
-                      <div className="flex flex-col items-center justify-center py-10 space-y-2 bg-slate-950/40 rounded-xl border border-slate-850">
-                        <RefreshCw className="h-5 w-5 text-slate-400 animate-spin" />
-                        <p className="text-xs text-slate-500 font-mono">Fetching announcements, materials & courseworks...</p>
-                      </div>
+                      <div className="py-10 text-center font-mono text-xs text-ink-muted">Fetching resources…</div>
                     ) : courseMaterials.length === 0 ? (
-                      <p className="text-xs text-slate-500 italic font-sans p-4 bg-slate-950/40 rounded-xl text-center border border-slate-850">
-                        No drive files or coursework assignments uploaded in this Classroom course yet.
-                      </p>
+                      <div className="folio-inset rounded-xl p-6 text-center text-xs italic text-ink-muted">
+                        No materials or assignments found in this course yet.
+                      </div>
                     ) : (
-                      <div className="divide-y divide-slate-800/60 bg-slate-950/40 border border-slate-850 rounded-xl max-h-80 overflow-y-auto pr-1">
-                        {courseMaterials.map(item => (
-                          <div key={item.id} className="p-3.5 hover:bg-slate-950/80 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded ${
-                                  item.type === 'material' ? 'bg-accent-teal/15 text-accent-teal' : 'bg-[#D4AF37]/15 text-[#D4AF37]'
-                                }`}>
-                                  {item.type === 'material' ? 'Lecture Slide / Material' : 'Coursework Assignment'}
+                      <div className="folio-inset rounded-xl divide-y divide-[var(--border)] max-h-80 overflow-y-auto">
+                        {courseMaterials.map((item) => (
+                          <div
+                            key={item.id}
+                            className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-wider">
+                                <span className={item.type === 'material' ? 'text-info' : 'text-accent'}>
+                                  {item.type === 'material' ? 'Material' : 'Assignment'}
                                 </span>
-                                <span className="text-[9px] font-mono text-slate-500">{item.source}</span>
+                                <span className="text-ink-subtle">· {item.source}</span>
                               </div>
-                              <h5 className="text-xs font-semibold text-slate-200 truncate pr-4">{item.title}</h5>
-                              {item.description && (
-                                <p className="text-[10px] text-slate-400 truncate max-w-xl">{item.description}</p>
-                              )}
+                              <p className="text-xs font-medium text-ink truncate">{item.title}</p>
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0">
                               {item.alternateLink && (
-                                <a 
+                                <a
                                   href={item.alternateLink}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="p-2 bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-400 hover:text-slate-200 rounded-lg transition-colors"
-                                  title="View on Google Classroom"
+                                  className="folio-btn-ghost rounded-lg p-2"
+                                  title="Open in Classroom"
                                 >
                                   <ExternalLink className="h-3.5 w-3.5" />
                                 </a>
                               )}
-                              
                               {item.type === 'material' ? (
                                 <button
-                                  onClick={() => handleImportDriveFile(item.id, item.title, item.mimeType || 'application/pdf')}
+                                  type="button"
+                                  onClick={() =>
+                                    handleImportDriveFile(item.id, item.title, item.mimeType || 'application/pdf')
+                                  }
                                   disabled={ingestingId === item.id}
-                                  className="px-3 py-1.5 bg-accent-teal/10 hover:bg-accent-teal text-accent-teal hover:text-slate-950 border border-accent-teal/20 text-[10px] font-mono font-bold rounded-lg transition-all"
+                                  className="folio-btn-primary rounded-lg px-3 py-1.5 font-mono text-[10px] font-medium cursor-pointer"
                                 >
-                                  {ingestingId === item.id ? 'Syncing...' : 'Import to Syllabus'}
+                                  {ingestingId === item.id ? 'Syncing…' : 'Import'}
                                 </button>
                               ) : (
                                 <button
+                                  type="button"
                                   onClick={() => handleImportCoursework(item)}
                                   disabled={ingestingId === item.id}
-                                  className="px-3 py-1.5 bg-[#D4AF37]/10 hover:bg-[#D4AF37] text-[#D4AF37] hover:text-slate-950 border border-[#D4AF37]/20 text-[10px] font-mono font-bold rounded-lg transition-all"
+                                  className="folio-btn-accent rounded-lg px-3 py-1.5 font-mono text-[10px] font-medium cursor-pointer"
                                 >
-                                  {ingestingId === item.id ? 'Mapping...' : 'Map to PYQ'}
+                                  {ingestingId === item.id ? 'Mapping…' : 'Map PYQ'}
                                 </button>
                               )}
                             </div>
@@ -839,359 +778,240 @@ export default function WorkspaceHub({
                       </div>
                     )}
                   </div>
-                </div>
-              )}
-            </div>
-
-            {/* Google Classroom Folder Mapping Service Card */}
-            <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-6 shadow-lg">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-accent-blue/10 text-accent-blue rounded-xl">
-                    <FolderSymlink className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold font-mono text-white">Classroom Folder & Subject Mapper</h3>
-                    <p className="text-[11px] text-slate-400 font-sans">Map specific Google Classroom courses/folders to Tattva subjects for easy document synchronisation</p>
-                  </div>
-                </div>
-                
-                <button 
-                  onClick={fetchMappings}
-                  disabled={loadingMappings}
-                  className="p-1.5 bg-slate-950 hover:bg-slate-800 text-slate-400 rounded-lg transition-colors border border-slate-850"
-                  title="Reload Mappings"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${loadingMappings ? 'animate-spin text-accent-teal' : ''}`} />
-                </button>
+                )}
               </div>
 
-              {/* Create New Mapping Form */}
-              <div className="p-4 bg-slate-950/60 rounded-xl border border-slate-850 space-y-4">
-                <h4 className="text-xs font-mono font-bold text-accent-teal uppercase tracking-wider flex items-center gap-1.5">
-                  <FolderPlus className="h-3.5 w-3.5" />
-                  Create Academic Mapping
-                </h4>
+              {/* Folder Mapper */}
+              <div className="folio-card rounded-2xl p-6 space-y-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <FolderSymlink className="h-5 w-5 text-accent" />
+                    <div>
+                      <h3 className="font-serif text-xl font-medium text-ink">Folder &amp; Subject Mapper</h3>
+                      <p className="text-xs text-ink-muted">Link Classroom folders directly to Tattva courses.</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchMappings}
+                    disabled={loadingMappings}
+                    className="folio-btn-ghost rounded-lg p-2 cursor-pointer"
+                    aria-label="Reload mappings"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${loadingMappings ? 'animate-spin text-accent' : ''}`} />
+                  </button>
+                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Select Course */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-mono text-slate-400 uppercase">1. Google Classroom Course</label>
+                <div className="folio-inset rounded-xl p-4 space-y-4">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent flex items-center gap-1.5">
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    New Mapping
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <select
                       value={selectedMappingCourseId}
                       onChange={(e) => setSelectedMappingCourseId(e.target.value)}
-                      className="w-full bg-slate-900 text-white border border-slate-800 rounded-lg p-2.5 text-xs focus:border-accent-blue focus:ring-0 cursor-pointer"
+                      className="folio-input tattava-select rounded-xl py-2 pl-3 text-xs cursor-pointer"
                     >
-                      <option value="" disabled>-- Select Course --</option>
-                      {courses.map(c => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
+                      <option value="" disabled>
+                        Select course…
+                      </option>
+                      {courses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
                       ))}
                     </select>
-                  </div>
-
-                  {/* Select Tattva Subject */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-mono text-slate-400 uppercase">2. Tattva Academic Subject</label>
                     <select
                       value={selectedMappingSubjectId}
                       onChange={(e) => setSelectedMappingSubjectId(e.target.value)}
-                      className="w-full bg-slate-900 text-white border border-slate-800 rounded-lg p-2.5 text-xs focus:border-accent-blue focus:ring-0 cursor-pointer"
+                      className="folio-input tattava-select rounded-xl py-2 pl-3 text-xs cursor-pointer"
                     >
-                      <option value="" disabled>-- Select Subject --</option>
-                      {subjects.map(s => (
-                        <option key={s.id} value={s.id}>{s.code} — {s.name}</option>
+                      <option value="" disabled>
+                        Select subject…
+                      </option>
+                      {subjects.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.code} — {s.name}
+                        </option>
                       ))}
                     </select>
                   </div>
-                </div>
 
-                {/* Select Specific Folder */}
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-mono text-slate-400 uppercase">
-                    3. Specific Google Drive Folder (Optional)
-                  </label>
                   {loadingFolders ? (
-                    <div className="flex items-center gap-2 py-2 text-xs text-slate-500 font-mono">
-                      <RefreshCw className="h-3 w-3 animate-spin" />
-                      Loading folders...
-                    </div>
+                    <p className="font-mono text-[11px] text-ink-muted">Loading folders…</p>
                   ) : subfolders.length === 0 ? (
-                    <div className="text-[11px] text-slate-500 italic p-2 bg-slate-900 rounded-lg">
-                      No nested folders found in course folder. Will map to default Class Course folder.
-                    </div>
+                    <p className="text-[11px] italic text-ink-subtle">Maps to course root folder by default.</p>
                   ) : (
                     <select
                       value={selectedMappingFolderId}
                       onChange={(e) => setSelectedMappingFolderId(e.target.value)}
-                      className="w-full bg-slate-900 text-white border border-slate-800 rounded-lg p-2.5 text-xs focus:border-accent-blue focus:ring-0 cursor-pointer"
+                      className="folio-input tattava-select w-full rounded-xl py-2 pl-3 text-xs cursor-pointer"
                     >
-                      <option value="">Course Root Folder (Default)</option>
-                      {subfolders.map(f => (
-                        <option key={f.id} value={f.id}>{f.name}</option>
+                      <option value="">Course Root Folder</option>
+                      {subfolders.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
                       ))}
                     </select>
                   )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleSaveMapping}
+                      disabled={savingMapping}
+                      className="folio-btn-primary rounded-xl px-4 py-2 font-mono text-[11px] font-medium flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      {savingMapping ? 'Linking…' : 'Link Folder'}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex justify-end pt-2">
-                  <button
-                    onClick={handleSaveMapping}
-                    disabled={savingMapping}
-                    className="px-4 py-2 bg-accent-blue hover:bg-accent-blue/85 text-white font-mono text-xs font-bold rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <Link2 className="h-3.5 w-3.5" />
-                    {savingMapping ? 'Linking...' : 'Establish Connection Mapping'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Active Mappings List */}
-              <div className="space-y-3">
-                <h4 className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">Active Folder Mappings ({mappings.length})</h4>
-                
-                {loadingMappings ? (
-                  <div className="flex flex-col items-center justify-center py-6 space-y-2">
-                    <RefreshCw className="h-5 w-5 text-slate-400 animate-spin" />
-                    <p className="text-xs text-slate-500 font-mono">Loading active mappings...</p>
-                  </div>
-                ) : mappings.length === 0 ? (
-                  <div className="p-4 bg-slate-950/40 border border-dashed border-slate-800 rounded-xl text-center">
-                    <p className="text-xs text-slate-500 font-sans">No classroom folders mapped yet.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {mappings.map(map => {
-                      const subject = subjects.find(s => s.id === map.subject_id);
+                {/* Active Mappings */}
+                <div className="space-y-3">
+                  {mappings.length === 0 ? (
+                    <p className="text-xs italic text-ink-muted text-center py-4">No folder mappings yet.</p>
+                  ) : (
+                    mappings.map((map) => {
+                      const subject = subjects.find((s) => s.id === map.subject_id);
                       const isExpanded = expandedMappingId === map.id;
-                      
                       return (
-                        <div key={map.id} className="border border-slate-800 bg-slate-950/40 rounded-xl overflow-hidden transition-all">
-                          <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-950/60">
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-mono font-bold bg-[#D4AF37]/10 text-[#D4AF37] px-2 py-0.5 rounded">
-                                  Classroom
-                                </span>
-                                <ArrowRight className="h-3 w-3 text-slate-500" />
-                                <span className="text-[10px] font-mono font-bold bg-accent-blue/10 text-accent-blue px-2 py-0.5 rounded">
-                                  {subject ? subject.code : 'Unknown Subject'}
-                                </span>
+                        <div key={map.id} className="folio-inset rounded-xl overflow-hidden">
+                          <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider">
+                                <span className="text-accent">Classroom</span>
+                                <ArrowRight className="h-3 w-3 text-ink-subtle" />
+                                <span className="text-ink-secondary">{subject?.code || 'Unknown'}</span>
                               </div>
-                              <h5 className="text-xs font-semibold text-white">
-                                {map.course_name}
-                              </h5>
-                              <p className="text-[10px] text-slate-400 font-sans">
-                                Folder: <span className="text-slate-300 font-mono font-medium">{map.folder_name || 'Course Root Folder'}</span>
+                              <p className="text-xs font-medium text-ink truncate">{map.course_name}</p>
+                              <p className="font-mono text-[10px] text-ink-subtle">
+                                {map.folder_name || 'Course Root Folder'}
                               </p>
                             </div>
-
                             <div className="flex items-center gap-2 shrink-0">
                               <button
-                                onClick={() => {
-                                  if (isExpanded) {
-                                    setExpandedMappingId(null);
-                                  } else {
-                                    setExpandedMappingId(map.id);
-                                  }
-                                }}
-                                className={`px-3 py-1.5 border rounded-lg text-[10px] font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                                  isExpanded 
-                                    ? 'bg-slate-800 border-slate-700 text-white' 
-                                    : 'bg-slate-900 border-slate-800 hover:bg-slate-800 text-slate-300'
-                                }`}
+                                type="button"
+                                onClick={() => setExpandedMappingId(isExpanded ? null : map.id)}
+                                className="folio-btn-ghost rounded-lg px-3 py-1.5 font-mono text-[10px] flex items-center gap-1.5 cursor-pointer"
                               >
-                                <FolderOpen className="h-3 w-3" />
-                                {isExpanded ? 'Close Browser' : 'Browse Folder Files'}
+                                <FolderOpen className="h-3.5 w-3.5" />
+                                {isExpanded ? 'Close' : 'Browse'}
                               </button>
-                              
                               <button
+                                type="button"
                                 onClick={() => handleDeleteMapping(map.id)}
-                                className="p-2 bg-rose-500/10 hover:bg-rose-500 border border-rose-500/20 text-rose-400 hover:text-white rounded-lg transition-colors cursor-pointer"
-                                title="Remove Mapping"
+                                className="folio-btn-ghost rounded-lg p-1.5 cursor-pointer"
+                                style={{ color: 'var(--danger)' }}
+                                aria-label="Remove mapping"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
                             </div>
                           </div>
 
-                          {/* Expanded File Browser Panel */}
                           {isExpanded && (
-                            <div className="p-4 border-t border-slate-800/60 bg-slate-950/80 space-y-3">
-                              <div className="flex items-center justify-between border-b border-slate-900 pb-2">
-                                <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                                  <FileText className="h-3 w-3 text-accent-teal" />
-                                  Classroom Drive files available
-                                </span>
-                                <button 
-                                  onClick={() => fetchExpandedMappingFiles(map.id)}
-                                  className="text-[9px] font-mono text-accent-teal hover:underline flex items-center gap-1"
-                                >
-                                  <RefreshCw className="h-2.5 w-2.5" />
-                                  Refresh List
-                                </button>
-                              </div>
-
+                            <div
+                              className="p-4 space-y-2"
+                              style={{ borderTop: '1px solid var(--border)' }}
+                            >
                               {loadingExpandedFiles ? (
-                                <div className="flex items-center justify-center py-6 gap-2 text-xs text-slate-500 font-mono">
-                                  <RefreshCw className="h-4 w-4 animate-spin text-accent-teal" />
-                                  Scanning classroom folder...
-                                </div>
+                                <p className="font-mono text-xs text-ink-muted text-center py-3">Scanning folder…</p>
                               ) : expandedMappingFiles.length === 0 ? (
-                                <p className="text-xs text-slate-500 italic text-center py-4">
-                                  No supported documents (PDFs or Google Docs) found in this mapped classroom folder yet.
+                                <p className="text-xs italic text-ink-muted text-center py-3">
+                                  No PDFs or Google Docs in this folder.
                                 </p>
                               ) : (
-                                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                                  {expandedMappingFiles.map(file => (
-                                    <div key={file.id} className="p-2.5 bg-slate-900/60 border border-slate-850 rounded-lg flex items-center justify-between gap-3 hover:bg-slate-900 transition-colors">
-                                      <div className="flex items-center gap-2.5 min-w-0">
-                                        <FileText className="h-4 w-4 text-accent-teal shrink-0" />
-                                        <div className="min-w-0">
-                                          <p className="text-xs text-slate-200 truncate font-sans font-medium" title={file.name}>
-                                            {file.name}
-                                          </p>
-                                          <p className="text-[9px] text-slate-500 font-mono">
-                                            {file.mimeType === 'application/pdf' ? 'PDF Guide' : 'Google Doc'}
-                                          </p>
-                                        </div>
-                                      </div>
-
-                                      <button
-                                        onClick={() => handleSyncMappedFile(map, file.id, file.name, file.mimeType)}
-                                        disabled={ingestingId === file.id}
-                                        className="px-2.5 py-1 bg-accent-teal/10 hover:bg-accent-teal text-accent-teal hover:text-slate-950 border border-accent-teal/20 hover:border-transparent text-[10px] font-mono font-bold rounded transition-all shrink-0 cursor-pointer"
-                                      >
-                                        {ingestingId === file.id ? 'Syncing...' : 'Sync to Tattva'}
-                                      </button>
-                                    </div>
-                                  ))}
-                                </div>
+                                expandedMappingFiles.map((file) => (
+                                  <div
+                                    key={file.id}
+                                    className="flex items-center justify-between gap-3 py-2 text-xs"
+                                  >
+                                    <span className="flex items-center gap-2 min-w-0">
+                                      <FileText className="h-3.5 w-3.5 text-accent shrink-0" />
+                                      <span className="truncate text-ink">{file.name}</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSyncMappedFile(map, file.id, file.name, file.mimeType)}
+                                      disabled={ingestingId === file.id}
+                                      className="folio-btn-accent rounded-lg px-2.5 py-1 font-mono text-[10px] font-medium shrink-0 cursor-pointer"
+                                    >
+                                      {ingestingId === file.id ? 'Syncing…' : 'Sync'}
+                                    </button>
+                                  </div>
+                                ))
                               )}
                             </div>
                           )}
                         </div>
                       );
-                    })}
-                  </div>
-                )}
+                    })
+                  )}
+                </div>
               </div>
             </div>
 
-          </div>
-
-          {/* Import Logs / Activity History Panel (Right Col) */}
-          <div className="lg:col-span-4 space-y-6">
-            
-            {/* Sync Engine Control Center Card */}
-            <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4 shadow-lg">
-              <div className="flex items-center justify-between border-b border-slate-800/60 pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)] animate-pulse" />
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-300">Sync Engine status</span>
-                </div>
-                <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
-                  syncState === 'syncing' 
-                    ? 'bg-blue-500/15 text-blue-400' 
-                    : syncState === 'success' 
-                    ? 'bg-emerald-500/15 text-emerald-400' 
-                    : syncState === 'failed' 
-                    ? 'bg-rose-500/15 text-rose-400' 
-                    : 'bg-slate-800 text-slate-400'
-                }`}>
-                  {syncState === 'syncing' ? 'SYNCING...' : syncState === 'success' ? 'SYNCHRONIZED' : syncState === 'failed' ? 'ERROR' : 'IDLE'}
+            {/* Right Status & Logs */}
+            <div className="lg:col-span-4 space-y-6">
+              <div className="folio-card rounded-2xl p-5 space-y-3">
+                <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                  Selected Target
                 </span>
-              </div>
-
-              <div className="space-y-3">
-                <div className="space-y-1">
-                  <p className="text-[10px] font-mono text-slate-500 uppercase">Last Workspace Sync</p>
-                  <p className="text-xs font-semibold text-white flex items-center gap-1.5">
-                    <FileText className="h-3.5 w-3.5 text-slate-400" />
-                    {formatSyncTime(lastSyncTime)}
-                  </p>
-                </div>
-
-                <div className="p-3 bg-slate-950/60 border border-slate-850 rounded-xl space-y-2">
-                  <p className="text-[10px] text-slate-400 leading-relaxed">
-                    Tattva continuously pulls mapped classroom materials, reference handouts, and syllabus documents automatically. Press manual sync to force pull now.
-                  </p>
-                  
-                  <button
-                    onClick={handleManualSync}
-                    disabled={syncState === 'syncing'}
-                    className="w-full py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 disabled:opacity-40 text-slate-200 font-mono text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 text-accent-teal ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
-                    {syncState === 'syncing' ? 'Syncing Workspace...' : 'Manual Sync Refresh'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Subject Link Status Card */}
-            <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4 shadow-lg">
-              <h4 className="text-xs font-mono font-bold text-slate-300 uppercase">Selected Target Status</h4>
-              
-              {subjects.find(s => s.id === importSubjectId) ? (
-                <div className="p-3 bg-slate-950/60 border border-slate-850 rounded-xl space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <UserCheck className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-semibold text-white">
-                        {subjects.find(s => s.id === importSubjectId)?.code}
+                {subjects.find((s) => s.id === importSubjectId) ? (
+                  <div className="folio-inset rounded-xl p-3.5 flex items-start gap-2.5">
+                    <UserCheck className="h-4 w-4 text-ok shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-medium text-ink">
+                        {subjects.find((s) => s.id === importSubjectId)?.code}
                       </p>
-                      <p className="text-[10px] text-slate-400">
-                        {subjects.find(s => s.id === importSubjectId)?.name}
+                      <p className="text-[11px] text-ink-muted">
+                        {subjects.find((s) => s.id === importSubjectId)?.name}
                       </p>
                     </div>
                   </div>
-                  <div className="text-[10px] font-mono text-slate-500 border-t border-slate-900 pt-2 flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                    Workspace pipelines calibrated
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3.5 bg-slate-950/60 border border-dashed border-slate-800 rounded-xl flex items-center gap-2.5">
-                  <AlertCircle className="h-4 w-4 text-orange-400 shrink-0" />
-                  <p className="text-xs text-slate-400 font-sans">No subject target selected for sync import. Select above.</p>
-                </div>
-              )}
-            </div>
-
-            {/* Sync Activity Log */}
-            <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4 shadow-lg">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-mono font-bold text-slate-300 uppercase">Live Import logs</h4>
-                <span className="px-2 py-0.5 bg-slate-800 text-[10px] text-slate-400 rounded-full font-mono">{importLogs.length} synced</span>
-              </div>
-
-              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                {importLogs.length === 0 ? (
-                  <p className="text-xs text-slate-500 italic py-6 text-center font-sans">No recent workspace imports. Select a file or assignment to begin.</p>
                 ) : (
-                  importLogs.map((log, index) => (
-                    <div key={index} className="p-2.5 bg-slate-950/60 border border-slate-850 rounded-xl space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[9px] font-mono text-slate-500">{log.time} · {log.type}</span>
-                        <span className={`text-[9px] font-mono font-bold px-1 rounded ${
-                          log.status === 'success' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'
-                        }`}>
-                          {log.status.toUpperCase()}
-                        </span>
-                      </div>
-                      <p className="text-xs font-medium text-slate-200 truncate" title={log.name}>{log.name}</p>
-                    </div>
-                  ))
+                  <div className="folio-inset rounded-xl p-3.5 flex items-center gap-2 text-xs text-warn">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    Select a subject above.
+                  </div>
                 )}
               </div>
+
+              <div className="folio-card rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                    Import Ledger
+                  </span>
+                  <span className="font-mono text-[10px] text-ink-muted tabular-nums">{importLogs.length}</span>
+                </div>
+                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                  {importLogs.length === 0 ? (
+                    <p className="py-6 text-center text-xs italic text-ink-muted">No recent imports.</p>
+                  ) : (
+                    importLogs.map((log, i) => (
+                      <div key={i} className="folio-inset rounded-xl p-3 space-y-1">
+                        <div className="flex items-center justify-between font-mono text-[9px] uppercase">
+                          <span className="text-ink-subtle">
+                            {log.time} · {log.type}
+                          </span>
+                          <span style={{ color: log.status === 'success' ? 'var(--ok)' : 'var(--danger)' }}>
+                            {log.status}
+                          </span>
+                        </div>
+                        <p className="text-xs font-medium text-ink truncate">{log.name}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
-
           </div>
-
         </div>
-      </div>
       )}
-
     </div>
   );
 }

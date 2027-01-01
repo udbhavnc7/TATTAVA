@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Brain, Bot, User, RefreshCw, Sparkles, BookOpen } from 'lucide-react';
+import { Send, Sparkles, BookOpen } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { Subject } from '../types';
-import TiltCard from './TiltCard';
+import BlurFade from './ui/BlurFade';
+import TattvaLogo from './ui/TattvaLogo';
 
 interface Message {
   id: string;
@@ -23,26 +24,22 @@ interface DoubtSolverProps {
   selectedSubject: Subject | null;
 }
 
-export default function DoubtSolver({ subjects, selectedSubject }: DoubtSolverProps) {
+export default function DoubtSolver({ selectedSubject }: DoubtSolverProps) {
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'welcome',
       sender: 'bot',
-      text: "Hello! I am your Tattva academic Socratic assistant. I resolve doubts **ONLY** using your uploaded lecture PDFs and textbooks.\n\nAsk me any concept, equation, or process in your course, and I will find the source material, quote the exact page references, and check your understanding with Socratic check-ins!",
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }
+      text: 'Welcome to the Socratic reading room. Every response is grounded strictly in your indexed course materials — quoting exact page citations before inviting a quick reflective check-in.\n\nWhat concept, proof, or equation should we unpack?',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    },
   ]);
   const [inputText, setInputText] = useState('');
   const [querying, setQuerying] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, querying]);
-
-  const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  }, [messages, querying]);
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,10 +52,10 @@ export default function DoubtSolver({ subjects, selectedSubject }: DoubtSolverPr
       id: `usr-${Date.now()}`,
       sender: 'user',
       text: userText,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    setMessages(prev => [...prev, userMsg]);
+    setMessages((prev) => [...prev, userMsg]);
     setQuerying(true);
 
     try {
@@ -67,8 +64,8 @@ export default function DoubtSolver({ subjects, selectedSubject }: DoubtSolverPr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           subjectId: selectedSubject.id,
-          question: userText
-        })
+          question: userText,
+        }),
       });
 
       if (res.ok) {
@@ -78,162 +75,185 @@ export default function DoubtSolver({ subjects, selectedSubject }: DoubtSolverPr
           sender: 'bot',
           text: data.answer,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          citations: data.citations
+          citations: data.citations,
         };
-        setMessages(prev => [...prev, botMsg]);
+        setMessages((prev) => [...prev, botMsg]);
       } else {
         throw new Error(await res.text());
       }
     } catch (e: any) {
       console.error(e);
-      const errMsg: Message = {
-        id: `err-${Date.now()}`,
-        sender: 'bot',
-        text: `Error contacting Socratic doubt solver: ${e.message}`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      };
-      setMessages(prev => [...prev, errMsg]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          sender: 'bot',
+          text: `Unable to reach Socratic solver: ${e.message}`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
     } finally {
       setQuerying(false);
     }
   };
 
   return (
-    <div id="doubt-solver" className="grid grid-cols-1 xl:grid-cols-4 gap-6 h-[600px]">
-      
-      {/* 1. Left Guidelines Column (1/4 space) */}
-      <div className="xl:col-span-1 space-y-4 flex flex-col justify-between h-full">
-        
-        <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-lg space-y-4">
-          <div className="flex items-center gap-2 text-white">
-            <Brain className="h-4 w-4 text-accent-teal" />
-            <h3 className="text-sm font-mono font-bold uppercase tracking-wider">Socratic Solver Core</h3>
-          </div>
-          
-          <div className="space-y-3 text-xs leading-relaxed text-slate-400 font-sans">
-            <p>
-              Traditional AI chatbot answers include generalized public data. The **Tattva Socratic Check Solver** is strictly bounded:
+    <div id="doubt-solver" className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch min-h-[640px]">
+      {/* Left Context Rail */}
+      <div className="xl:col-span-3 flex flex-col justify-between gap-4">
+        <BlurFade delay={0.03}>
+          <div className="folio-card rounded-2xl p-6 space-y-4">
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
+              Socratic Method
+            </span>
+            <h3 className="font-serif text-xl font-medium text-ink">Grounded Inquiry</h3>
+            <p className="text-xs text-ink-muted leading-relaxed">
+              Responses avoid ungrounded speculation by pinning claims directly to uploaded lecture chunks:
             </p>
-            <ul className="list-disc pl-5 space-y-1.5 font-mono text-[10px]">
-              <li>Searches knowledge store vectors</li>
-              <li>Pins response directly to text chunks</li>
-              <li>Quotes PDF filenames and page citations</li>
-              <li>Initiates Socratic follow-ups to calibration checks</li>
+            <ul className="space-y-2 pt-2 text-[11px] font-mono text-ink-secondary" style={{ borderTop: '1px solid var(--border)' }}>
+              <li>· Searches course vector index</li>
+              <li>· Cites source PDF &amp; page</li>
+              <li>· Closes with reflection prompt</li>
             </ul>
           </div>
-        </div>
+        </BlurFade>
 
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-lg">
-          <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400 uppercase">
-            <BookOpen className="h-4 w-4 text-accent-blue" />
-            Active Syllabus:
+        <BlurFade delay={0.08}>
+          <div className="folio-card rounded-2xl p-5 space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-subtle">
+              <BookOpen className="h-3.5 w-3.5 text-accent" />
+              Active Syllabus
+            </span>
+            <p className="font-serif text-lg text-ink">
+              {selectedSubject ? `${selectedSubject.code} — ${selectedSubject.name}` : 'No subject selected'}
+            </p>
           </div>
-          <p className="text-xs font-semibold text-slate-200 mt-1 font-display">
-            {selectedSubject ? `${selectedSubject.code} — ${selectedSubject.name}` : 'No Subject Selected'}
-          </p>
-        </div>
-
+        </BlurFade>
       </div>
 
-      {/* 2. Main Chat Workspace (3/4 space) */}
-      <TiltCard className="xl:col-span-3 flex flex-col bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden h-full" intensity={4}>
-        
-        {/* Chat Messages Log */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 scroll-smooth">
-          {messages.map(msg => (
-            <div 
-              key={msg.id} 
-              className={`flex items-start gap-3.5 max-w-3xl ${msg.sender === 'user' ? 'ml-auto flex-row-reverse' : ''}`}
-            >
-              {/* Avatar Icon */}
-              <div className={`p-2 rounded-xl border shrink-0 ${
-                msg.sender === 'user' 
-                  ? 'bg-accent-blue/15 border-accent-blue/40 text-accent-blue' 
-                  : 'bg-accent-teal/15 border-accent-teal/40 text-accent-teal'
-              }`}>
-                {msg.sender === 'user' ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
-              </div>
+      {/* Main Dialogue Canvas */}
+      <BlurFade delay={0.06} className="xl:col-span-9 flex">
+        <div className="folio-card rounded-2xl flex flex-col flex-1 overflow-hidden max-h-[72vh] min-h-[580px]">
+          <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6">
+            {messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
+              >
+                <div className={`flex items-start gap-3 max-w-2xl ${msg.sender === 'user' ? 'flex-row-reverse' : ''}`}>
+                  {msg.sender === 'bot' ? (
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl mt-0.5"
+                      style={{
+                        backgroundColor: 'var(--accent-soft)',
+                        border: '1px solid var(--accent-border)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      <TattvaLogo size={18} />
+                    </span>
+                  ) : null}
 
-              {/* Message Bubble */}
-              <div className="space-y-2 max-w-xl">
-                <div className={`p-4 rounded-2xl border text-sm leading-relaxed ${
-                  msg.sender === 'user'
-                    ? 'bg-accent-blue/10 border-accent-blue/20 text-slate-200 rounded-tr-none'
-                    : 'bg-slate-950 border-slate-800/80 text-slate-300 rounded-tl-none'
-                }`}>
-                  <div className="prose prose-invert prose-sm max-w-none space-y-2">
-                    <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>{msg.text}</ReactMarkdown>
-                  </div>
-                </div>
-
-                {/* Citations Attached to Bot Message */}
-                {msg.sender === 'bot' && msg.citations && msg.citations.length > 0 && (
-                  <div className="space-y-1.5 pl-2 border-l-2 border-accent-teal/30">
-                    <p className="text-[10px] font-mono text-slate-500 uppercase font-bold tracking-wider">Semantic Sources Cited ({msg.citations.length}):</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {msg.citations.map((cite, i) => (
-                        <div key={i} className="px-2 py-1 bg-slate-950 border border-slate-850 rounded text-[10px] font-mono text-slate-400 flex items-center gap-1 shadow-sm">
-                          <span className="text-slate-500 truncate max-w-32">{cite.filename}</span>
-                          <span className="text-accent-teal font-semibold">p.{cite.page_number}</span>
-                          <span className="text-slate-600">({cite.similarity}%)</span>
-                        </div>
-                      ))}
+                  <div className="space-y-2 min-w-0">
+                    <div
+                      className="rounded-2xl px-5 py-3.5"
+                      style={{
+                        backgroundColor: msg.sender === 'user' ? 'var(--surface-hover)' : 'var(--surface-inset)',
+                        border: `1px solid ${msg.sender === 'user' ? 'var(--border-strong)' : 'var(--border)'}`,
+                      }}
+                    >
+                      <div className="tattva-prose text-sm">
+                        <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
+                          {msg.text}
+                        </ReactMarkdown>
+                      </div>
                     </div>
-                  </div>
-                )}
 
-                <span className={`block text-[10px] font-mono text-slate-500 ${msg.sender === 'user' ? 'text-right' : ''}`}>
-                  {msg.timestamp}
-                </span>
-              </div>
-            </div>
-          ))}
+                    {msg.sender === 'bot' && msg.citations && msg.citations.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pl-1">
+                        {msg.citations.map((cite, i) => (
+                          <span
+                            key={i}
+                            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] border border-border bg-surface text-ink-muted"
+                          >
+                            <span className="truncate max-w-[140px]">{cite.filename}</span>
+                            <span className="text-accent">p.{cite.page_number}</span>
+                            <span className="text-ink-subtle">{cite.similarity}%</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
-          {/* Loader Bubble with Shimmer Skeleton */}
-          {querying && (
-            <div className="flex items-start gap-3.5">
-              <div className="p-2 rounded-xl border shrink-0 bg-accent-teal/15 border-accent-teal/40 text-accent-teal">
-                <Bot className="h-4 w-4" />
-              </div>
-              <div className="space-y-2 w-full max-w-md">
-                <div className="p-4 bg-slate-950 border border-slate-800/80 rounded-2xl rounded-tl-none space-y-3">
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 pb-2 border-b border-slate-900">
-                    <Sparkles className="h-3.5 w-3.5 text-accent-teal animate-spin" />
-                    Consulting course syllabus & textbooks...
+                    <p
+                      className={`px-1 font-mono text-[9px] uppercase tracking-wider text-ink-subtle ${
+                        msg.sender === 'user' ? 'text-right' : ''
+                      }`}
+                    >
+                      {msg.timestamp}
+                    </p>
                   </div>
-                  <div className="h-3 w-11/12 bg-slate-900 rounded animate-shimmer" />
-                  <div className="h-3 w-10/12 bg-slate-900 rounded animate-shimmer" />
-                  <div className="h-3 w-3/4 bg-slate-900 rounded animate-shimmer" />
                 </div>
               </div>
-            </div>
-          )}
-          
-          <div ref={messagesEndRef} />
-        </div>
+            ))}
 
-        {/* Question Inputs */}
-        <form onSubmit={handleSendMessage} className="p-4 bg-slate-950 border-t border-slate-800 flex gap-3">
-          <input
-            type="text"
-            placeholder={selectedSubject ? `Ask a doubt about ${selectedSubject.name}...` : 'Select a course syllabus first'}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            disabled={querying || !selectedSubject}
-            className="flex-1 bg-slate-900 border border-slate-800 rounded-xl p-3 text-sm text-white placeholder-slate-500 focus:border-accent-teal focus:outline-none focus:ring-0 disabled:bg-slate-900/40 disabled:text-slate-600 disabled:cursor-not-allowed"
-            required
-          />
-          <button
-            type="submit"
-            disabled={querying || !inputText.trim() || !selectedSubject}
-            className="px-4 py-3 bg-accent-teal hover:bg-accent-teal/80 disabled:bg-slate-800 disabled:text-slate-600 rounded-xl text-slate-950 flex items-center justify-center transition-all shadow"
+            {querying && (
+              <div className="flex items-start gap-3 max-w-md">
+                <span
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    border: '1px solid var(--accent-border)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  <Sparkles className="h-3.5 w-3.5 animate-pulse" />
+                </span>
+                <div className="folio-inset rounded-2xl px-5 py-4 space-y-2.5 w-full">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                    Consulting course index…
+                  </p>
+                  <div className="h-3 w-11/12 rounded skeleton" />
+                  <div className="h-3 w-3/4 rounded skeleton" />
+                </div>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Minimal Floating Composer */}
+          <form
+            onSubmit={handleSendMessage}
+            className="p-4 flex items-center gap-2.5"
+            style={{
+              borderTop: '1px solid var(--border)',
+              backgroundColor: 'var(--surface-inset)',
+            }}
           >
-            <Send className="h-4 w-4" />
-          </button>
-        </form>
-
-      </TiltCard>
-
+            <input
+              type="text"
+              placeholder={
+                selectedSubject
+                  ? `Ask a question from ${selectedSubject.name}…`
+                  : 'Select a course syllabus first'
+              }
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              disabled={querying || !selectedSubject}
+              className="folio-input flex-1 rounded-xl px-4 py-3 text-sm disabled:opacity-50"
+              required
+            />
+            <button
+              type="submit"
+              disabled={querying || !inputText.trim() || !selectedSubject}
+              aria-label="Send question"
+              className="folio-btn-accent rounded-xl p-3 flex items-center justify-center disabled:opacity-40 cursor-pointer"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+        </div>
+      </BlurFade>
     </div>
   );
 }

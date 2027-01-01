@@ -1,21 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  BookOpen, Brain, Settings, Download, Copy, Check, Clipboard, AlertCircle, 
-  HelpCircle, Sparkles, ChevronRight, FileText, CheckCircle2, AlertTriangle, Play,
-  GitFork, RefreshCw, ChevronDown, FileSpreadsheet, Database, WifiOff,
-  PenSquare, Save, XCircle, Trash2
+import {
+  BookOpen, Brain, Download, Copy, Check, Sparkles, ChevronRight,
+  FileText, CheckCircle2, AlertTriangle, Play, GitFork, RefreshCw,
+  ChevronDown, FileSpreadsheet, Database, WifiOff, PenSquare, Save,
+  X, Trash2,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import mermaid from 'mermaid';
+import { motion } from 'motion/react';
 import { Subject, Module, Topic, Note } from '../types';
 import { generateMermaidDiagram } from '../utils/diagramGenerator';
 import { exportNoteToMarkdown, exportFlashcardsToAnkiCSV, exportNoteToPDF } from '../utils/exportManager';
 import { saveNotesToCache, saveNoteToCache, getNoteFromCache, getCachedTopicIdsMap } from '../utils/indexedDB';
-import TiltCard from './TiltCard';
+import BlurFade from './ui/BlurFade';
+import BorderBeam from './ui/BorderBeam';
 
-// A highly reliable React wrapper component that renders Mermaid charts asynchronously
 function Mermaid({ chart }: { chart: string }) {
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
@@ -23,24 +24,25 @@ function Mermaid({ chart }: { chart: string }) {
   useEffect(() => {
     let isMounted = true;
     const uniqueId = `mermaid-${Math.random().toString(36).substring(2, 11)}`;
-    
+
     const renderChart = async () => {
       try {
         setError(null);
+        const isLight = document.documentElement.classList.contains('light');
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: isLight ? 'neutral' : 'dark',
+          securityLevel: 'loose',
+        });
         const { svg: renderedSvg } = await mermaid.render(uniqueId, chart);
-        if (isMounted) {
-          setSvg(renderedSvg);
-        }
+        if (isMounted) setSvg(renderedSvg);
       } catch (err: any) {
         console.error('Mermaid render error:', err);
-        if (isMounted) {
-          setError(err.message || 'Failed to parse and render diagram');
-        }
+        if (isMounted) setError(err.message || 'Failed to parse and render diagram');
       }
     };
 
     renderChart();
-
     return () => {
       isMounted = false;
     };
@@ -48,27 +50,36 @@ function Mermaid({ chart }: { chart: string }) {
 
   if (error) {
     return (
-      <div className="p-3.5 bg-rose-950/20 border border-rose-900/40 rounded-xl text-rose-400 text-xs font-mono space-y-1">
-        <p className="font-bold">Mermaid Syntax/Parse Error:</p>
-        <pre className="text-[10px] bg-slate-950 p-2 rounded overflow-x-auto select-all max-h-40">{chart}</pre>
-        <p className="opacity-80 text-[10px]">Error message: {error}</p>
+      <div
+        className="rounded-xl p-4 font-mono text-xs space-y-2"
+        style={{
+          backgroundColor: 'var(--danger-soft)',
+          color: 'var(--danger)',
+          border: '1px solid rgba(201,115,109,0.35)',
+        }}
+      >
+        <p className="font-semibold">Diagram Parse Error</p>
+        <pre className="folio-inset rounded-lg p-3 text-[10px] overflow-x-auto select-all max-h-40 text-ink-secondary">
+          {chart}
+        </pre>
+        <p className="text-[10px] opacity-80">{error}</p>
       </div>
     );
   }
 
   if (!svg) {
     return (
-      <div className="flex flex-col items-center justify-center py-10 text-slate-500 text-xs font-mono gap-2">
-        <div className="h-4 w-4 border-2 border-accent-blue border-t-transparent rounded-full animate-spin" />
-        <span className="animate-pulse">Rendering flowchart...</span>
+      <div className="flex flex-col items-center justify-center py-10 gap-2 text-ink-muted font-mono text-xs">
+        <div className="h-4 w-4 rounded-full border border-border border-t-accent animate-spin" />
+        <span>Rendering diagram…</span>
       </div>
     );
   }
 
   return (
-    <div 
-      className="flex justify-center bg-slate-950 p-4 rounded-xl overflow-x-auto w-full select-none" 
-      dangerouslySetInnerHTML={{ __html: svg }} 
+    <div
+      className="mermaid-frame folio-inset flex justify-center rounded-xl p-5 overflow-x-auto w-full select-none"
+      dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
 }
@@ -78,10 +89,10 @@ interface NotesEngineProps {
   selectedSubject: Subject | null;
 }
 
-export default function NotesEngine({ subjects, selectedSubject }: NotesEngineProps) {
+export default function NotesEngine({ selectedSubject }: NotesEngineProps) {
   const [modules, setModules] = useState<Module[]>([]);
   const [topics, setTopics] = useState<Topic[]>([]);
-  
+
   const [activeModule, setActiveModule] = useState<Module | null>(null);
   const [activeTopic, setActiveTopic] = useState<Topic | null>(null);
   const [depth, setDepth] = useState<'2mark' | '6mark' | '10mark'>('6mark');
@@ -97,31 +108,25 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
   const [exportingAnki, setExportingAnki] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
-  // C9. Summarize Note states
   const [summarizeEnabled, setSummarizeEnabled] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
 
-  // C10. Categorization Tag states
   const [tagSuggesting, setTagSuggesting] = useState(false);
   const [customTagInput, setCustomTagInput] = useState('');
 
-  // Note Draft Editing states
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState('');
   const [hasDraft, setHasDraft] = useState(false);
   const [draftContent, setDraftContent] = useState('');
 
-  const mermaidRef = useRef<HTMLDivElement>(null);
   const notesContentRef = useRef<HTMLDivElement>(null);
   const draftScopeRef = useRef<string | null>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
 
-  // Offline-first caching states
   const [isOfflineLoaded, setIsOfflineLoaded] = useState(false);
   const [cachedTopicIds, setCachedTopicIds] = useState<Record<string, boolean>>({});
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
-  // Monitor online status
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
@@ -133,7 +138,6 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
     };
   }, []);
 
-  // Update list of cached topics from IndexedDB
   const refreshCachedTopics = async () => {
     const cacheMap = await getCachedTopicIdsMap();
     setCachedTopicIds(cacheMap);
@@ -142,14 +146,6 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
   useEffect(() => {
     refreshCachedTopics();
   }, [topics, note]);
-
-  useEffect(() => {
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: 'dark',
-      securityLevel: 'loose'
-    });
-  }, []);
 
   useEffect(() => {
     if (selectedSubject) {
@@ -179,21 +175,19 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
     }
   }, [activeTopic, depth]);
 
-  // Hook to process any inline mermaid diagrams after the notes render
   useEffect(() => {
     if (note) {
       const timer = setTimeout(() => {
         try {
           mermaid.contentLoaded();
         } catch (e) {
-          console.error("Mermaid graph render error:", e);
+          console.error('Mermaid graph render error:', e);
         }
       }, 300);
       return () => clearTimeout(timer);
     }
   }, [note]);
 
-  // Hook to calculate scroll progress of active study notes
   useEffect(() => {
     const handleScroll = () => {
       const element = notesContentRef.current;
@@ -202,77 +196,56 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
         return;
       }
       const rect = element.getBoundingClientRect();
-      const elementHeight = rect.height;
-      const viewHeight = window.innerHeight;
-      
-      // Top of the notes content relative to viewport
-      const elementTop = rect.top;
-      
-      // The scrollable range for the note content:
-      // Starts at the top of viewport (rect.top <= 0), ends when the bottom of the content hits the bottom of the viewport
-      const totalScrollableDistance = elementHeight - viewHeight;
-      
+      const totalScrollableDistance = rect.height - window.innerHeight;
       if (totalScrollableDistance <= 0) {
         setScrollProgress(100);
       } else {
-        const scrolled = -elementTop;
-        const progress = Math.min(Math.max((scrolled / totalScrollableDistance) * 100, 0), 100);
-        setScrollProgress(progress);
+        const scrolled = -rect.top;
+        setScrollProgress(Math.min(Math.max((scrolled / totalScrollableDistance) * 100, 0), 100));
       }
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', handleScroll);
-    
-    // Initial evaluation
     handleScroll();
-
     return () => {
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleScroll);
     };
   }, [note, depth]);
 
-  // C9. Summarize Note Toggle Effect
   useEffect(() => {
     const fetchSummaryIfNeeded = async () => {
       if (!summarizeEnabled || !note || !activeTopic || note.summary_md || isOfflineLoaded || !isOnline) return;
-      
       setSummarizing(true);
       try {
         const res = await fetch('/api/summarize-note', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ noteText: note.content_md })
+          body: JSON.stringify({ noteText: note.content_md }),
         });
         if (res.ok) {
           const data = await res.json();
           if (data.summary) {
             const updatedNote = { ...note, summary_md: data.summary };
             setNote(updatedNote);
-            
-            // Cache updated note (with its summary) to local storage
             await saveNoteToCache(updatedNote);
-            
-            // Save updated note with summary to backend database
             await fetch('/api/notes/update', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                topicId: activeTopic!.id,
+                topicId: activeTopic.id,
                 depth,
                 content_md: note.content_md,
                 confidence: note.confidence,
-                summary_md: data.summary
-              })
+                summary_md: data.summary,
+              }),
             });
-            
-            // Also refresh cached topics map in UI
             refreshCachedTopics();
           }
         }
       } catch (error) {
-        console.error("Failed to generate note key takeaway summary:", error);
+        console.error('Failed to generate note key takeaway summary:', error);
       } finally {
         setSummarizing(false);
       }
@@ -281,7 +254,6 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
     fetchSummaryIfNeeded();
   }, [summarizeEnabled, note?.id, note?.content_md, isOfflineLoaded, isOnline]);
 
-  // Auto-save editContent to localStorage as draft
   useEffect(() => {
     const scopeKey = activeTopic ? `${activeTopic.id}_${depth}` : null;
     if (scopeKey !== draftScopeRef.current) {
@@ -304,70 +276,59 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
     setGenerating(true);
     try {
       if (!isOnline || isOfflineLoaded) {
-        // Save note offline inside local cache (IndexedDB)
-        const localNote: Note = note ? {
-          ...note,
-          content_md: editContent,
-          generated_at: new Date().toISOString(),
-          version: note.version + 1
-        } : {
-          id: `local-${activeTopic.id}-${depth}`,
-          topic_id: activeTopic.id,
-          depth,
-          content_md: editContent,
-          confidence: 'grounded',
-          version: 1,
-          generated_at: new Date().toISOString()
-        };
-        
+        const localNote: Note = note
+          ? {
+              ...note,
+              content_md: editContent,
+              generated_at: new Date().toISOString(),
+              version: note.version + 1,
+            }
+          : {
+              id: `local-${activeTopic.id}-${depth}`,
+              topic_id: activeTopic.id,
+              depth,
+              content_md: editContent,
+              confidence: 'grounded',
+              version: 1,
+              generated_at: new Date().toISOString(),
+            };
         await saveNoteToCache(localNote);
         setNote(localNote);
         setIsOfflineLoaded(true);
         await refreshCachedTopics();
-        
-        // Clear local storage draft
-        const draftKey = `tattva_draft_${activeTopic.id}_${depth}`;
-        localStorage.removeItem(draftKey);
+        localStorage.removeItem(`tattva_draft_${activeTopic.id}_${depth}`);
         setHasDraft(false);
         setDraftContent('');
         setIsEditing(false);
         return;
       }
 
-      // Save note to the database on the server
       const response = await fetch('/api/notes/update', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           topicId: activeTopic.id,
           depth,
           content_md: editContent,
           confidence: note ? note.confidence : 'grounded',
-          summary_md: note?.summary_md
+          summary_md: note?.summary_md,
         }),
       });
-      
+
       if (response.ok) {
         const savedNote = await response.json();
         setNote(savedNote);
-        
-        // Save to local cache
         await saveNoteToCache(savedNote);
         await refreshCachedTopics();
-        
-        // Clear local storage draft
-        const draftKey = `tattva_draft_${activeTopic.id}_${depth}`;
-        localStorage.removeItem(draftKey);
+        localStorage.removeItem(`tattva_draft_${activeTopic.id}_${depth}`);
         setHasDraft(false);
         setDraftContent('');
         setIsEditing(false);
       } else {
-        console.error("Failed to save changes to the server.");
+        console.error('Failed to save changes to the server.');
       }
     } catch (err) {
-      console.error("Failed to save edited note:", err);
+      console.error('Failed to save edited note:', err);
     } finally {
       setGenerating(false);
     }
@@ -391,11 +352,7 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
       const res = await fetch(`/api/topics?moduleId=${activeModule.id}`);
       const data = await res.json();
       setTopics(data);
-      if (data.length > 0) {
-        setActiveTopic(data[0]);
-      } else {
-        setActiveTopic(null);
-      }
+      setActiveTopic(data.length > 0 ? data[0] : null);
     } catch (e) {
       console.error(e);
     }
@@ -403,8 +360,6 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
 
   const fetchNotes = async () => {
     if (!activeTopic) return;
-    
-    // Reset editing state and check for local draft
     setIsEditing(false);
     setEditContent('');
     setNote(null);
@@ -420,24 +375,16 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
 
     try {
       const res = await fetch(`/api/notes?topicId=${activeTopic.id}`);
-      if (!res.ok) {
-        throw new Error('Network response was not ok');
-      }
+      if (!res.ok) throw new Error('Network response was not ok');
       const notesList: Note[] = await res.json();
-      
-      // Save all notes for this topic into the local IndexedDB cache
-      if (notesList && notesList.length > 0) {
-        await saveNotesToCache(notesList);
-      }
-      
-      const match = notesList.find(n => n.depth === depth);
+      if (notesList && notesList.length > 0) await saveNotesToCache(notesList);
+      const match = notesList.find((n) => n.depth === depth);
       setNote(match || null);
       setUnsupportedSentences([]);
       setIsOfflineLoaded(false);
       setAutoFcStatus('idle');
     } catch (e) {
-      console.warn('Network fetch failed, attempting to load from local IndexedDB cache...', e);
-      // Fallback: load note from IndexedDB
+      console.warn('Network fetch failed, attempting IndexedDB cache…', e);
       const cachedNote = await getNoteFromCache(activeTopic.id, depth);
       if (cachedNote) {
         setNote(cachedNote);
@@ -458,10 +405,7 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
       const res = await fetch('/api/generate-notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          topicId: activeTopic.id,
-          depth
-        })
+        body: JSON.stringify({ topicId: activeTopic.id, depth }),
       });
       if (!res.ok) {
         let message = `Generation failed (HTTP ${res.status})`;
@@ -469,7 +413,7 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
           const errorBody = await res.json();
           if (errorBody?.error) message = errorBody.error;
         } catch {
-          // non-JSON error body
+          /* non-JSON */
         }
         throw new Error(message);
       }
@@ -477,8 +421,6 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
       setNote(data.note);
       setUnsupportedSentences(data.unsupported_sentences || []);
       setIsOfflineLoaded(false);
-
-      // Save generated note to IndexedDB cache
       if (data.note) {
         await saveNoteToCache(data.note);
         await refreshCachedTopics();
@@ -498,10 +440,7 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
       const res = await fetch('/api/flashcards/auto-generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          topicId: activeTopic.id,
-          noteText: note.content_md
-        })
+        body: JSON.stringify({ topicId: activeTopic.id, noteText: note.content_md }),
       });
       if (res.ok) {
         setAutoFcStatus('success');
@@ -511,13 +450,13 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
         try {
           const errorBody = await res.json();
           if (errorBody?.error) message = errorBody.error;
-        } catch { /* non-JSON error body */ }
-        console.error(message);
+        } catch {
+          /* non-JSON */
+        }
         setAutoFcError(message);
         setAutoFcStatus('idle');
       }
     } catch (e: any) {
-      console.error(e);
       setAutoFcError(e?.message || 'Flashcard generation failed.');
       setAutoFcStatus('idle');
     }
@@ -530,15 +469,13 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
       const res = await fetch('/api/notes/suggest-tags', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ noteText: note.content_md })
+        body: JSON.stringify({ noteText: note.content_md }),
       });
       if (res.ok) {
         const data = await res.json();
         if (data.tags && data.tags.length > 0) {
           const updatedNote = { ...note, tags: data.tags };
           setNote(updatedNote);
-          
-          // Save to backend database
           await fetch('/api/notes/update', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -548,17 +485,15 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
               content_md: note.content_md,
               confidence: note.confidence,
               summary_md: note.summary_md,
-              tags: data.tags
-            })
+              tags: data.tags,
+            }),
           });
-          
-          // Cache updated note
           await saveNoteToCache(updatedNote);
           refreshCachedTopics();
         }
       }
     } catch (error) {
-      console.error("Failed to suggest tags:", error);
+      console.error('Failed to suggest tags:', error);
     } finally {
       setTagSuggesting(false);
     }
@@ -569,11 +504,9 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
     const trimmed = newTag.trim();
     const currentTags = note.tags || [];
     if (currentTags.includes(trimmed)) return;
-    
     const updatedTags = [...currentTags, trimmed];
     const updatedNote = { ...note, tags: updatedTags };
     setNote(updatedNote);
-    
     try {
       if (isOnline && !isOfflineLoaded) {
         await fetch('/api/notes/update', {
@@ -585,24 +518,22 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
             content_md: note.content_md,
             confidence: note.confidence,
             summary_md: note.summary_md,
-            tags: updatedTags
-          })
+            tags: updatedTags,
+          }),
         });
       }
       await saveNoteToCache(updatedNote);
       refreshCachedTopics();
     } catch (e) {
-      console.error("Failed to add tag:", e);
+      console.error('Failed to add tag:', e);
     }
   };
 
   const handleRemoveTag = async (tagToRemove: string) => {
     if (!note || !activeTopic) return;
-    const currentTags = note.tags || [];
-    const updatedTags = currentTags.filter(t => t !== tagToRemove);
+    const updatedTags = (note.tags || []).filter((t) => t !== tagToRemove);
     const updatedNote = { ...note, tags: updatedTags };
     setNote(updatedNote);
-    
     try {
       if (isOnline && !isOfflineLoaded) {
         await fetch('/api/notes/update', {
@@ -614,14 +545,14 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
             content_md: note.content_md,
             confidence: note.confidence,
             summary_md: note.summary_md,
-            tags: updatedTags
-          })
+            tags: updatedTags,
+          }),
         });
       }
       await saveNoteToCache(updatedNote);
       refreshCachedTopics();
     } catch (e) {
-      console.error("Failed to remove tag:", e);
+      console.error('Failed to remove tag:', e);
     }
   };
 
@@ -649,7 +580,6 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
     setExportingAnki(true);
     setExportError(null);
     try {
-      // Fetch flashcards specifically for this active topic
       const res = await fetch(`/api/flashcards?topicId=${activeTopic.id}`);
       if (res.ok) {
         const cards = await res.json();
@@ -657,16 +587,15 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
           exportFlashcardsToAnkiCSV(cards, activeTopic.name);
           setShowExportDropdown(false);
         } else {
-          setExportError("No flashcards found for this topic yet! Auto-generate flashcards first.");
+          setExportError('No flashcards found for this topic yet.');
           setTimeout(() => setExportError(null), 5000);
         }
       } else {
-        setExportError("Failed to fetch flashcards for export.");
+        setExportError('Failed to fetch flashcards for export.');
         setTimeout(() => setExportError(null), 5000);
       }
-    } catch (err) {
-      console.error("Anki export error:", err);
-      setExportError("Export failed. Please try again.");
+    } catch {
+      setExportError('Export failed. Please try again.');
       setTimeout(() => setExportError(null), 5000);
     } finally {
       setExportingAnki(false);
@@ -677,19 +606,12 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
     if (!note || !activeTopic) return;
     setGeneratingDiagram(true);
     try {
-      if (/### Process Flow Visualizer/.test(note.content_md)) {
-        return;
-      }
+      if (/### Process Flow Visualizer/.test(note.content_md)) return;
       const diagramCode = await generateMermaidDiagram(note.content_md);
-      
-      const appendMarkdown = `\n\n### Process Flow Visualizer\n\n\`\`\`mermaid\n${diagramCode}\n\`\`\`\n`;
-      const newContent = note.content_md + appendMarkdown;
-      
+      const newContent = note.content_md + `\n\n### Process Flow Visualizer\n\n\`\`\`mermaid\n${diagramCode}\n\`\`\`\n`;
       const response = await fetch('/api/notes/update', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           topicId: activeTopic.id,
           depth,
@@ -697,50 +619,50 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
           confidence: note.confidence,
         }),
       });
-      
       if (response.ok) {
-        const updatedNote = await response.json();
-        setNote(updatedNote);
+        setNote(await response.json());
       } else {
         throw new Error(`Failed to save diagram (HTTP ${response.status})`);
       }
     } catch (err) {
-      console.error("Failed to generate or save diagram:", err);
+      console.error('Failed to generate or save diagram:', err);
     } finally {
       setGeneratingDiagram(false);
     }
   };
 
-  // Extract pure mermaid blocks out of markdown content to render cleanly
   const renderNoteMarkdown = (markdown: string) => {
     const parts = markdown.split(/```mermaid([\s\S]*?)```/);
     if (parts.length === 1) {
       return <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>{markdown}</ReactMarkdown>;
     }
-
     return (
       <div className="space-y-6">
         {parts.map((part, index) => {
-          // Odd indices represent mermaid matches
           if (index % 2 === 1) {
             return (
-              <div key={index} className="my-6 p-4 bg-slate-950 border border-slate-800 rounded-xl space-y-2">
-                <p className="text-[10px] font-mono text-accent-teal uppercase tracking-wider mb-2">Process Flowchart (Rendered Inline)</p>
+              <div key={index} className="my-6 space-y-2">
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent">
+                  Process Flowchart
+                </p>
                 <Mermaid chart={part.trim()} />
               </div>
             );
           }
-          return <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]} key={index}>{part}</ReactMarkdown>;
+          return (
+            <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]} key={index}>
+              {part}
+            </ReactMarkdown>
+          );
         })}
       </div>
     );
   };
 
-  // Retrieve cited sources to list on side panel
   const extractCitations = (md: string) => {
     const matches = md.match(/\(Source:\s*([^,]+),\s*p\.(\d+)\)/g);
     if (!matches) return [];
-    return Array.from(new Set(matches)).map(m => {
+    return Array.from(new Set(matches)).map((m) => {
       const clean = m.replace(/^\(Source:\s*/, '').replace(/\)$/, '');
       const parts = clean.split(', p.');
       return { file: parts[0], page: parts[1] };
@@ -750,264 +672,293 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
   const citations = note ? extractCitations(note.content_md) : [];
 
   return (
-    <div id="notes-engine" className="grid grid-cols-1 xl:grid-cols-4 gap-6">
-      
-      {/* 1. Left Selection Column (1/4 space) */}
-      <div className="xl:col-span-1 space-y-4">
-        
-        {/* Module Selection */}
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl space-y-3">
-          <h3 className="text-xs font-mono font-bold text-slate-400 uppercase tracking-wider">Select Module</h3>
-          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-            {modules.map(mod => (
-              <button
-                key={mod.id}
-                onClick={() => setActiveModule(mod)}
-                className={`w-full text-left p-2.5 rounded-lg text-xs font-medium transition-all flex items-center justify-between ${
-                  activeModule?.id === mod.id 
-                    ? 'bg-accent-blue/10 text-white border border-accent-blue/30' 
-                    : 'bg-slate-950/40 hover:bg-slate-950 border border-slate-800/40 text-slate-400'
-                }`}
-              >
-                <span className="truncate pr-2">M{mod.number}: {mod.title}</span>
-                <ChevronRight className="h-3 w-3 text-slate-500 shrink-0" />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Topics Selection */}
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-mono font-bold text-slate-400 uppercase tracking-wider">Select Topic</h3>
-            {!isOnline && (
-              <span className="flex items-center gap-1 text-[10px] font-mono text-amber-500 uppercase">
-                <WifiOff className="h-3 w-3 animate-pulse" /> Offline
-              </span>
-            )}
-          </div>
-          <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
-            {topics.length === 0 ? (
-              <p className="text-xs text-slate-500 italic p-2 font-mono">No topics. Ingest syllabus first.</p>
-            ) : (
-              topics.map(t => (
-                <button
-                  key={t.id}
-                  onClick={() => setActiveTopic(t)}
-                  className={`w-full text-left p-2.5 rounded-lg text-xs font-medium transition-all flex items-center justify-between gap-2 ${
-                    activeTopic?.id === t.id 
-                      ? 'bg-accent-teal/15 text-white border border-accent-teal/40' 
-                      : 'bg-slate-950/40 hover:bg-slate-950 border border-slate-800/40 text-slate-400'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <FileText className={`h-3.5 w-3.5 shrink-0 ${activeTopic?.id === t.id ? 'text-accent-teal' : 'text-slate-500'}`} />
-                    <span className="truncate">{t.name}</span>
-                  </div>
-                  {cachedTopicIds[t.id] && (
-                    <span title="Cached Offline" className="shrink-0">
-                      <Database className="h-3.5 w-3.5 text-emerald-400 ml-1.5" />
-                    </span>
-                  )}
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-
-      </div>
-
-      {/* 2. Main Note workspace (3/4 space) */}
-      <div className="xl:col-span-3 grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        {/* Workspace Display Area */}
-        <div className="lg:col-span-2 space-y-4">
-          
-          {/* Depth / Toolbar controls */}
-          {!isEditing && (
-            <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Exam Depth Level Toggles */}
-              <div className="flex items-center gap-1 bg-slate-950 border border-slate-800 p-1 rounded-lg self-start">
-                {(['2mark', '6mark', '10mark'] as const).map(lvl => (
+    <div id="notes-engine" className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      {/* Left Index Rail: Modules & Topics */}
+      <div className="xl:col-span-3 space-y-4">
+        <BlurFade delay={0.03}>
+          <div className="folio-card rounded-2xl p-4 space-y-3">
+            <span className="block px-1 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+              Modules
+            </span>
+            <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+              {modules.map((mod) => {
+                const active = activeModule?.id === mod.id;
+                return (
                   <button
-                    key={lvl}
-                    onClick={() => setDepth(lvl)}
-                    className={`px-3 py-1.5 rounded-md text-xs font-mono transition-all uppercase ${
-                      depth === lvl 
-                        ? 'bg-accent-blue text-white shadow' 
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
+                    key={mod.id}
+                    type="button"
+                    onClick={() => setActiveModule(mod)}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
+                      border: `1px solid ${active ? 'var(--accent-border)' : 'transparent'}`,
+                      color: active ? 'var(--ink)' : 'var(--ink-muted)',
+                    }}
                   >
-                    {lvl === '2mark' ? '2-Mark' : lvl === '6mark' ? '6-Mark' : '10-Mark'}
+                    <span className="truncate font-medium">
+                      <span className="font-mono text-[10px] text-accent mr-1.5">M{mod.number}</span>
+                      {mod.title}
+                    </span>
+                    <ChevronRight className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-accent' : 'text-ink-subtle'}`} />
                   </button>
-                ))}
-              </div>
+                );
+              })}
+            </div>
+          </div>
+        </BlurFade>
 
-              {/* C9. Summarize Note Toggle */}
-              {note && (
-                <button
-                  onClick={() => setSummarizeEnabled(!summarizeEnabled)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-all flex items-center gap-2 border ${
-                    summarizeEnabled 
-                      ? 'bg-accent-blue/15 border-accent-blue/40 text-accent-blue font-semibold shadow-[0_0_12px_rgba(56,189,248,0.15)]' 
-                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-300'
-                  }`}
-                  title="Toggle AI-powered key takeaway summary for this study note"
-                >
-                  <Sparkles className={`h-3.5 w-3.5 ${summarizeEnabled ? 'text-accent-teal animate-pulse' : 'text-slate-500'}`} />
-                  <span>Summarize Note</span>
-                </button>
+        <BlurFade delay={0.07}>
+          <div className="folio-card rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                Topics
+              </span>
+              {!isOnline && (
+                <span className="inline-flex items-center gap-1 font-mono text-[9px] uppercase text-warn">
+                  <WifiOff className="h-3 w-3" /> Offline
+                </span>
               )}
             </div>
 
-            {/* Note Utility Actions */}
-            {note && (
-              <div className="flex items-center gap-2 self-end flex-wrap">
-                <button 
-                  onClick={() => {
-                    setEditContent(note.content_md);
-                    setIsEditing(true);
-                  }}
-                  className="p-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-300 transition-colors flex items-center gap-1.5 text-xs font-mono"
-                  title="Edit study note content manually"
-                >
-                  <PenSquare className="h-3.5 w-3.5 text-accent-blue" />
-                  <span>Edit Note</span>
-                </button>
-                <button 
-                  onClick={handleGenerateDiagram}
-                  disabled={generatingDiagram || isOfflineLoaded}
-                  className="p-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-300 transition-colors flex items-center gap-1.5 text-xs font-mono disabled:opacity-50"
-                  title={isOfflineLoaded ? "Diagram drawing is unavailable offline" : "AI Generate process flowchart diagram (Prompt C3)"}
-                >
-                  {generatingDiagram ? (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent-teal" />
-                  ) : (
-                    <GitFork className={`h-3.5 w-3.5 ${isOfflineLoaded ? 'text-slate-500' : 'text-accent-teal'}`} />
-                  )}
-                  {generatingDiagram ? 'Drawing Diagram...' : 'Draw Diagram'}
-                </button>
-                <button 
-                  onClick={copyToClipboard}
-                  className="p-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-300 transition-colors flex items-center gap-1.5 text-xs font-mono"
-                  title="Copy notes to clipboard"
-                >
-                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copied ? 'Copied' : 'Copy'}
-                </button>
-                <div className="relative">
-                  <button 
-                    onClick={() => setShowExportDropdown(!showExportDropdown)}
-                    className="p-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-300 transition-colors flex items-center gap-1.5 text-xs font-mono"
-                    title="Export study assets (Markdown/Anki CSV)"
-                  >
-                    <Download className="h-3.5 w-3.5 text-accent-teal" />
-                    <span>Export</span>
-                    <ChevronDown className={`h-3 w-3 transition-transform duration-200 ${showExportDropdown ? 'rotate-180' : ''}`} />
-                  </button>
+            <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
+              {topics.length === 0 ? (
+                <p className="px-2 py-4 text-xs italic text-ink-muted">
+                  No topics indexed yet. Upload syllabus first.
+                </p>
+              ) : (
+                topics.map((t) => {
+                  const active = activeTopic?.id === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setActiveTopic(t)}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors cursor-pointer"
+                      style={{
+                        backgroundColor: active ? 'var(--surface-hover)' : 'transparent',
+                        border: `1px solid ${active ? 'var(--border-strong)' : 'transparent'}`,
+                        color: active ? 'var(--ink)' : 'var(--ink-secondary)',
+                      }}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <FileText className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-accent' : 'text-ink-subtle'}`} />
+                        <span className="truncate">{t.name}</span>
+                      </span>
+                      {cachedTopicIds[t.id] && (
+                        <span title="Cached offline" className="shrink-0">
+                          <Database className="h-3 w-3 text-ok" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </BlurFade>
+      </div>
 
-                  {showExportDropdown && (
-                    <>
-                      {/* Backdrop to automatically dismiss on outer clicks */}
-                      <div 
-                        className="fixed inset-0 z-40" 
-                        onClick={() => setShowExportDropdown(false)}
-                      />
-                      
-                      <div className="absolute right-0 mt-2 w-56 bg-slate-950 border border-slate-800 rounded-xl shadow-2xl z-50 py-1.5 divide-y divide-slate-900 animate-fade-in">
-                        <div className="px-3 py-1.5 text-[10px] font-mono text-slate-500 uppercase tracking-wider">
-                          Export Options
-                        </div>
-                        
-                        <button
-                          onClick={downloadMarkdown}
-                          className="w-full text-left px-3.5 py-2.5 text-xs font-mono text-slate-300 hover:text-white hover:bg-slate-900 transition-colors flex items-center gap-2"
-                        >
-                          <FileText className="h-3.5 w-3.5 text-accent-blue" />
-                          <span>Export Note (.md)</span>
-                        </button>
-
-                        <button
-                          onClick={downloadPDF}
-                          className="w-full text-left px-3.5 py-2.5 text-xs font-mono text-slate-300 hover:text-white hover:bg-slate-900 transition-colors flex items-center gap-2"
-                        >
-                          <FileText className="h-3.5 w-3.5 text-rose-500" />
-                          <span>Export Note (.pdf)</span>
-                        </button>
-                        
-                        <button
-                          onClick={handleExportFlashcardsToAnki}
-                          disabled={exportingAnki || isOfflineLoaded}
-                          className="w-full text-left px-3.5 py-2.5 text-xs font-mono text-slate-300 hover:text-white hover:bg-slate-900 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:hover:bg-transparent"
-                          title={isOfflineLoaded ? "Anki export is unavailable offline" : ""}
-                        >
-                          {exportingAnki ? (
-                            <RefreshCw className="h-3.5 w-3.5 text-accent-teal animate-spin" />
-                          ) : (
-                            <FileSpreadsheet className={`h-3.5 w-3.5 ${isOfflineLoaded ? 'text-slate-500' : 'text-accent-teal'}`} />
-                          )}
-                          <span>
-                            {isOfflineLoaded ? 'Anki Export (Offline)' : exportingAnki ? 'Preparing CSV...' : 'Export Deck (Anki CSV)'}
-                          </span>
-                        </button>
-
-                        {exportError && (
-                          <div className="px-3 py-2 text-[10px] font-mono text-rose-400 bg-rose-950/15 border-t border-rose-950 leading-relaxed">
-                            {exportError}
-                          </div>
+      {/* Main Reading Room & Citations */}
+      <div className="xl:col-span-9 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-8 space-y-4">
+          {/* Depth Switcher & Toolbar */}
+          {!isEditing && (
+            <div className="folio-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="folio-inset relative inline-flex rounded-xl p-1">
+                  {(['2mark', '6mark', '10mark'] as const).map((lvl) => {
+                    const active = depth === lvl;
+                    return (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => setDepth(lvl)}
+                        className="relative rounded-lg px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                        style={{ color: active ? 'var(--accent-ink)' : 'var(--ink-muted)' }}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="depth-pill"
+                            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                            className="absolute inset-0 rounded-lg"
+                            style={{ backgroundColor: 'var(--accent)' }}
+                          />
                         )}
-                      </div>
-                    </>
-                  )}
+                        <span className="relative z-10">
+                          {lvl === '2mark' ? '2-Mark' : lvl === '6mark' ? '6-Mark' : '10-Mark'}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
+
+                {note && (
+                  <button
+                    type="button"
+                    onClick={() => setSummarizeEnabled(!summarizeEnabled)}
+                    className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: summarizeEnabled ? 'var(--accent-soft)' : 'transparent',
+                      border: `1px solid ${summarizeEnabled ? 'var(--accent-border)' : 'var(--border)'}`,
+                      color: summarizeEnabled ? 'var(--accent)' : 'var(--ink-muted)',
+                    }}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Takeaways
+                  </button>
+                )}
               </div>
-            )}
+
+              {note && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditContent(note.content_md);
+                      setIsEditing(true);
+                    }}
+                    className="folio-btn-ghost rounded-lg px-2.5 py-1.5 font-mono text-[10px] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <PenSquare className="h-3.5 w-3.5" />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleGenerateDiagram}
+                    disabled={generatingDiagram || isOfflineLoaded}
+                    className="folio-btn-ghost rounded-lg px-2.5 py-1.5 font-mono text-[10px] flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+                    title={isOfflineLoaded ? 'Unavailable offline' : 'Generate inline Mermaid flowchart'}
+                  >
+                    {generatingDiagram ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent" />
+                    ) : (
+                      <GitFork className="h-3.5 w-3.5 text-accent" />
+                    )}
+                    {generatingDiagram ? 'Drawing…' : 'Diagram'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={copyToClipboard}
+                    className="folio-btn-ghost rounded-lg px-2.5 py-1.5 font-mono text-[10px] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copied ? <Check className="h-3.5 w-3.5 text-ok" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowExportDropdown(!showExportDropdown)}
+                      className="folio-btn-ghost rounded-lg px-2.5 py-1.5 font-mono text-[10px] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Export
+                      <ChevronDown className={`h-3 w-3 transition-transform ${showExportDropdown ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {showExportDropdown && (
+                      <>
+                        <div className="fixed inset-0 z-40" onClick={() => setShowExportDropdown(false)} />
+                        <div
+                          className="absolute right-0 mt-2 w-52 rounded-xl p-1.5 z-50 space-y-0.5"
+                          style={{
+                            backgroundColor: 'var(--surface-elevated)',
+                            border: '1px solid var(--border-strong)',
+                            boxShadow: 'var(--shadow-pop)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={downloadMarkdown}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-ink-secondary hover:text-ink hover:bg-[var(--surface-hover)] cursor-pointer"
+                          >
+                            <FileText className="h-3.5 w-3.5 text-accent" />
+                            Markdown (.md)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={downloadPDF}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-ink-secondary hover:text-ink hover:bg-[var(--surface-hover)] cursor-pointer"
+                          >
+                            <FileText className="h-3.5 w-3.5 text-danger" />
+                            Document (.pdf)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleExportFlashcardsToAnki}
+                            disabled={exportingAnki || isOfflineLoaded}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-ink-secondary hover:text-ink hover:bg-[var(--surface-hover)] disabled:opacity-45 cursor-pointer"
+                          >
+                            {exportingAnki ? (
+                              <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent" />
+                            ) : (
+                              <FileSpreadsheet className="h-3.5 w-3.5 text-ok" />
+                            )}
+                            {isOfflineLoaded ? 'Anki (Offline)' : exportingAnki ? 'Preparing…' : 'Anki Deck (.csv)'}
+                          </button>
+                          {exportError && (
+                            <p className="px-3 py-2 font-mono text-[10px] text-warn border-t border-border">
+                              {exportError}
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {/* Core Notes Viewer Area */}
-          <TiltCard className="bg-slate-900 border border-slate-800 p-6 rounded-2xl min-h-[500px] shadow-xl space-y-6 relative" intensity={5}>
-            
-            {/* Subtle Scroll Progress Bar at the top of notes display area */}
-            {note && !generating && (
-              <div className="sticky top-0 -mx-6 -mt-6 mb-6 z-30 h-1 bg-slate-950 rounded-t-2xl overflow-hidden">
-                <div 
-                  className="h-full bg-gradient-to-r from-accent-blue to-accent-teal transition-all duration-150 ease-out shadow-[0_0_8px_rgba(56,189,248,0.6)]" 
-                  style={{ width: `${scrollProgress}%` }}
+          {/* Reading Folio Card */}
+          <div className="folio-card relative overflow-hidden rounded-2xl p-6 sm:p-8 min-h-[540px]">
+            {generating && <BorderBeam size={200} duration={4} />}
+
+            {/* Hairline reading progress */}
+            {note && !generating && !isEditing && (
+              <div className="sticky top-0 -mx-6 sm:-mx-8 -mt-6 sm:-mt-8 mb-6 h-[2px] bg-border overflow-hidden z-20">
+                <div
+                  className="h-full transition-all duration-150"
+                  style={{ width: `${scrollProgress}%`, backgroundColor: 'var(--accent)' }}
                 />
               </div>
             )}
 
-            {/* C10. Draft restoration alert banner */}
+            {/* Local Draft Recovery Banner */}
             {hasDraft && !isEditing && !generating && activeTopic && (
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 bg-accent-blue/10 border border-accent-blue/30 rounded-xl text-slate-200 text-xs font-mono leading-relaxed animate-fade-in shadow-md">
-                <div className="flex items-start gap-2.5">
-                  <Sparkles className="h-4 w-4 text-accent-blue animate-pulse shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold text-accent-blue uppercase tracking-wider block mb-0.5">Unsaved Draft Detected</span>
-                    You have an unsaved note draft saved in your browser's local storage for this topic.
-                  </div>
+              <div
+                className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl p-4"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  border: '1px solid var(--accent-border)',
+                }}
+              >
+                <div className="space-y-0.5 text-xs">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-accent">
+                    Unsaved Draft Available
+                  </p>
+                  <p className="text-ink-secondary">
+                    Resume your local edits for this topic and mark depth.
+                  </p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                  <button 
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
                     onClick={() => {
                       setEditContent(draftContent);
                       setIsEditing(true);
                     }}
-                    className="px-3 py-1.5 bg-accent-blue hover:bg-accent-blue/80 text-white rounded-lg transition-all font-semibold hover:scale-[1.02]"
+                    className="folio-btn-accent rounded-lg px-3 py-1.5 font-mono text-[10px] font-medium cursor-pointer"
                   >
-                    Resume Draft
+                    Resume
                   </button>
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => {
-                      const draftKey = `tattva_draft_${activeTopic.id}_${depth}`;
-                      localStorage.removeItem(draftKey);
+                      localStorage.removeItem(`tattva_draft_${activeTopic.id}_${depth}`);
                       setHasDraft(false);
                       setDraftContent('');
                     }}
-                    className="px-3 py-1.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-400 hover:text-slate-200 transition-colors"
+                    className="folio-btn-ghost rounded-lg px-3 py-1.5 font-mono text-[10px] cursor-pointer"
                   >
                     Discard
                   </button>
@@ -1016,191 +967,166 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
             )}
 
             {isEditing && activeTopic ? (
-              /* MARKDOWN DRAFT EDITOR */
-              <div className="space-y-4 animate-fade-in">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-800/80 pb-4 gap-3">
-                  <div className="space-y-1">
-                    <span className="text-[10px] font-mono text-accent-teal uppercase tracking-widest">
-                      Drafting Study Note ({depth === '2mark' ? '2-Mark' : depth === '6mark' ? '6-Mark' : '10-Mark'})
+              <div className="space-y-5">
+                <div
+                  className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4"
+                  style={{ borderBottom: '1px solid var(--border)' }}
+                >
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent">
+                      Drafting · {depth === '2mark' ? '2-Mark' : depth === '6mark' ? '6-Mark' : '10-Mark'}
                     </span>
-                    <h2 className="text-xl font-display font-bold text-white tracking-tight">
-                      {activeTopic.name}
-                    </h2>
+                    <h2 className="font-serif text-2xl font-medium text-ink mt-0.5">{activeTopic.name}</h2>
                   </div>
-                  
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400 bg-slate-950 px-3 py-1.5 border border-slate-800 rounded-lg">
-                    <RefreshCw className="h-3.5 w-3.5 text-accent-blue animate-pulse shrink-0" />
-                    <span>Draft auto-saving to local storage...</span>
-                  </div>
+                  <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+                    Autosaved · {editContent.length} chars
+                  </span>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-mono text-slate-400 block uppercase tracking-wider font-semibold">Note Body (Markdown)</label>
-                    <span className="text-[10px] text-slate-500 font-mono">
-                      {editContent.length} characters
-                    </span>
-                  </div>
-                  <textarea
-                    value={editContent}
-                    onChange={(e) => setEditContent(e.target.value)}
-                    placeholder="Type or paste your study notes content here using standard Markdown formatting..."
-                    className="w-full min-h-[420px] bg-slate-950 border border-slate-800 text-slate-100 text-sm font-mono p-5 rounded-xl focus:outline-none focus:ring-2 focus:ring-accent-blue/50 focus:border-accent-blue transition-all resize-y leading-relaxed"
-                  />
-                </div>
+                <textarea
+                  value={editContent}
+                  onChange={(e) => setEditContent(e.target.value)}
+                  placeholder="Write grounded study notes in Markdown (supports LaTeX $...$ and ```mermaid blocks)…"
+                  className="folio-input w-full min-h-[420px] rounded-xl p-5 font-mono text-xs leading-relaxed resize-y"
+                />
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                  <div className="text-[10px] text-slate-500 font-sans max-w-md leading-relaxed">
-                    Formatting features: You can use headers (`#`), bullet lists (`-`), bold text (`**`), code blocks, process flow charts (with inline ```mermaid blocks), and citations.
-                  </div>
-                  
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      onClick={() => {
-                        const draftKey = `tattva_draft_${activeTopic.id}_${depth}`;
-                        localStorage.removeItem(draftKey);
-                        setHasDraft(false);
-                        setDraftContent('');
-                        setEditContent(note?.content_md || '');
-                        setIsEditing(false);
-                      }}
-                      className="px-4 py-2 bg-slate-950 hover:bg-rose-950/20 border border-rose-900/30 text-rose-400 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5"
-                      title="Discard current unsaved draft and restore saved version"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      <span>Discard Draft</span>
-                    </button>
-
-                    <button
-                      onClick={handleSaveNote}
-                      disabled={generating}
-                      className="px-4 py-2 bg-accent-blue hover:bg-accent-blue/80 text-white rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {generating ? (
-                        <RefreshCw className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Save className="h-4 w-4" />
-                      )}
-                      <span>{generating ? 'Saving Changes...' : 'Save Note'}</span>
-                    </button>
-                  </div>
+                <div className="flex flex-wrap items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      localStorage.removeItem(`tattva_draft_${activeTopic.id}_${depth}`);
+                      setHasDraft(false);
+                      setDraftContent('');
+                      setEditContent(note?.content_md || '');
+                      setIsEditing(false);
+                    }}
+                    className="folio-btn-ghost rounded-xl px-4 py-2 font-mono text-xs flex items-center gap-1.5 cursor-pointer"
+                    style={{ color: 'var(--danger)' }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Discard Draft
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveNote}
+                    disabled={generating}
+                    className="folio-btn-accent rounded-xl px-5 py-2 font-mono text-xs font-medium flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                  >
+                    {generating ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                    {generating ? 'Saving…' : 'Save Note'}
+                  </button>
                 </div>
               </div>
             ) : generating ? (
-              /* SHIMMER LOADING EFFECT FOR NOTES GENERATION */
-              <div className="space-y-6">
-                {/* Header Shimmer */}
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-800/80 pb-4 gap-3">
-                  <div className="space-y-2.5 w-full max-w-sm">
-                    <div className="h-3 w-28 bg-slate-800/80 rounded animate-shimmer" />
-                    <div className="h-6 w-56 bg-slate-800/80 rounded animate-shimmer" />
-                  </div>
-                  <div className="h-8 w-24 bg-slate-800/80 rounded-full animate-shimmer" />
+              <div className="space-y-6 py-4">
+                <div className="space-y-2 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
+                  <div className="h-3 w-28 rounded skeleton" />
+                  <div className="h-7 w-2/3 rounded skeleton" />
                 </div>
-                
-                {/* Body Shimmer lines */}
-                <div className="space-y-4">
-                  <div className="h-4 w-full bg-slate-800/60 rounded animate-shimmer" />
-                  <div className="h-4 w-11/12 bg-slate-800/60 rounded animate-shimmer" />
-                  <div className="h-4 w-10/12 bg-slate-800/60 rounded animate-shimmer" />
-                </div>
-                
-                <div className="space-y-4 pt-4">
-                  <div className="h-4 w-full bg-slate-800/60 rounded animate-shimmer" />
-                  <div className="h-4 w-9/12 bg-slate-800/60 rounded animate-shimmer" />
-                  <div className="h-32 w-full bg-slate-950/80 rounded-xl border border-slate-800/40 p-4 flex flex-col justify-between items-center py-6">
-                     <div className="h-3 w-1/4 bg-slate-800/50 rounded animate-shimmer" />
-                     <div className="h-8 w-2/3 bg-slate-800/50 rounded animate-shimmer" />
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="h-4 w-11/12 bg-slate-800/60 rounded animate-shimmer" />
-                  <div className="h-4 w-8/12 bg-slate-800/60 rounded animate-shimmer" />
-                </div>
+                {[100, 92, 86, 96, 70, 88].map((w, idx) => (
+                  <div key={idx} className="h-4 rounded skeleton" style={{ width: `${w}%` }} />
+                ))}
               </div>
             ) : activeTopic ? (
               note ? (
-                // NOTES CONTENT FOUND
-                <div ref={notesContentRef} className="space-y-6">
-                  
+                <div ref={notesContentRef} className="space-y-7">
                   {isOfflineLoaded && (
-                    <div className="flex items-start gap-3 p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-400 text-xs font-mono leading-relaxed">
-                      <WifiOff className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                    <div
+                      className="flex items-start gap-3 rounded-xl p-4 text-xs"
+                      style={{ backgroundColor: 'var(--warn-soft)', color: 'var(--warn)' }}
+                    >
+                      <WifiOff className="h-4 w-4 shrink-0 mt-0.5" />
                       <div>
-                        <span className="font-bold uppercase tracking-wider block mb-1">Offline Cache Mode</span>
-                        You are viewing locally stored notes cached in your browser's database. AI generation, real-time diagram drawing, and flashcard generation are unavailable offline, but you can copy and export these notes as Markdown at any time!
+                        <p className="font-mono text-[10px] uppercase tracking-[0.14em] font-medium">
+                          Offline Cache Mode
+                        </p>
+                        <p className="mt-0.5 opacity-90">
+                          Viewing locally cached notes. Reconnect for AI synthesis, diagrams, or Anki export.
+                        </p>
                       </div>
                     </div>
                   )}
 
-                  {/* Topic Metadata & Confidence Banner */}
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-800/80 pb-4 gap-3">
+                  {/* Note Title & Verdict */}
+                  <div
+                    className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5"
+                    style={{ borderBottom: '1px solid var(--border)' }}
+                  >
                     <div className="space-y-1">
-                      <span className="text-[10px] font-mono text-accent-teal uppercase tracking-widest">{activeModule?.title}</span>
-                      <h2 className="text-xl font-display font-bold text-white tracking-tight">{activeTopic.name}</h2>
+                      <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent">
+                        {activeModule?.title}
+                      </span>
+                      <h2 className="font-serif text-3xl font-medium text-ink leading-tight">
+                        {activeTopic.name}
+                      </h2>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono text-slate-400">RAG VERDICT:</span>
-                      <span className={`px-3 py-1 rounded-full text-xs font-mono flex items-center gap-1 capitalize ${
-                        note.confidence === 'grounded' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
-                        note.confidence === 'partial' ? 'bg-teal-500/10 text-teal-300 border border-teal-500/20' :
-                        'bg-orange-500/10 text-orange-400 border border-orange-500/20'
-                      }`}>
-                        {note.confidence === 'grounded' ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
-                        {note.confidence}
-                      </span>
-                    </div>
+                    <span
+                      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider shrink-0 self-start sm:self-auto"
+                      style={{
+                        backgroundColor:
+                          note.confidence === 'grounded'
+                            ? 'var(--ok-soft)'
+                            : note.confidence === 'partial'
+                            ? 'var(--info-soft)'
+                            : 'var(--warn-soft)',
+                        color:
+                          note.confidence === 'grounded'
+                            ? 'var(--ok)'
+                            : note.confidence === 'partial'
+                            ? 'var(--info)'
+                            : 'var(--warn)',
+                      }}
+                    >
+                      {note.confidence === 'grounded' ? (
+                        <CheckCircle2 className="h-3 w-3" />
+                      ) : (
+                        <AlertTriangle className="h-3 w-3" />
+                      )}
+                      {note.confidence}
+                    </span>
                   </div>
 
-                  {/* C10. Categorization Tags Section */}
-                  <div className="bg-slate-950/40 border border-slate-800/60 p-4 rounded-xl space-y-3.5 shadow">
+                  {/* Tags Strip */}
+                  <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-slate-300">
-                        <BookOpen className="h-4 w-4 text-accent-teal" />
-                        <span>Categorization Tags</span>
-                      </div>
-                      
-                      <div className="flex items-center gap-2">
-                        {isOnline && !isOfflineLoaded && (
-                          <button
-                            onClick={handleSuggestTags}
-                            disabled={tagSuggesting}
-                            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-lg text-xs font-mono text-accent-blue hover:text-accent-blue/80 transition-all flex items-center gap-1.5 disabled:opacity-50"
-                            title="Automatically suggest tags based on note content using Gemini"
-                          >
-                            <Sparkles className={`h-3.5 w-3.5 ${tagSuggesting ? 'animate-spin' : ''}`} />
-                            {tagSuggesting ? 'Analyzing...' : 'AI Suggest Tags'}
-                          </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {note.tags && note.tags.length > 0 ? (
+                          note.tags.map((tag, i) => (
+                            <span
+                              key={i}
+                              className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] text-ink-secondary border border-border bg-surface-inset"
+                            >
+                              #{tag}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveTag(tag)}
+                                className="text-ink-subtle hover:text-danger cursor-pointer"
+                                aria-label={`Remove tag ${tag}`}
+                              >
+                                <X className="h-2.5 w-2.5" />
+                              </button>
+                            </span>
+                          ))
+                        ) : (
+                          <span className="font-mono text-[10px] italic text-ink-subtle">No tags yet</span>
                         )}
                       </div>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 min-h-[32px]">
-                      {note.tags && note.tags.length > 0 ? (
-                        note.tags.map((tag, i) => (
-                          <span 
-                            key={i} 
-                            className="inline-flex items-center gap-1 px-3 py-1 bg-accent-teal/10 hover:bg-accent-teal/15 text-accent-teal hover:text-accent-teal/95 border border-accent-teal/20 hover:border-accent-teal/40 rounded-full text-xs font-mono transition-all group"
-                          >
-                            <span>#{tag}</span>
-                            <button
-                              onClick={() => handleRemoveTag(tag)}
-                              className="text-slate-500 hover:text-rose-400 focus:outline-none shrink-0"
-                              title={`Remove tag: ${tag}`}
-                            >
-                              <XCircle className="h-3.5 w-3.5 opacity-60 group-hover:opacity-100 transition-opacity" />
-                            </button>
-                          </span>
-                        ))
-                      ) : (
-                        <p className="text-xs text-slate-500 italic font-mono py-1">No tags assigned. Click "AI Suggest Tags" or enter a custom tag below.</p>
+                      {isOnline && !isOfflineLoaded && (
+                        <button
+                          type="button"
+                          onClick={handleSuggestTags}
+                          disabled={tagSuggesting}
+                          className="font-mono text-[10px] uppercase tracking-wider text-accent hover:underline flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Sparkles className={`h-3 w-3 ${tagSuggesting ? 'animate-spin' : ''}`} />
+                          {tagSuggesting ? 'Tagging…' : 'Suggest Tags'}
+                        </button>
                       )}
                     </div>
 
-                    {/* Add Custom Tag Form */}
-                    <form 
+                    <form
                       onSubmit={(e) => {
                         e.preventDefault();
                         if (customTagInput.trim()) {
@@ -1208,35 +1134,38 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
                           setCustomTagInput('');
                         }
                       }}
-                      className="flex items-center gap-2 max-w-sm"
+                      className="flex items-center gap-2 max-w-xs"
                     >
                       <input
                         type="text"
                         value={customTagInput}
                         onChange={(e) => setCustomTagInput(e.target.value)}
-                        placeholder="Add custom tag (e.g. Thermodynamics)..."
-                        className="w-full bg-slate-950/80 border border-slate-800 text-slate-300 text-xs font-mono px-3.5 py-1.5 rounded-lg focus:outline-none focus:ring-1 focus:ring-accent-blue/50 focus:border-accent-blue transition-all"
+                        placeholder="Add tag…"
+                        className="folio-input flex-1 rounded-lg px-2.5 py-1 text-[11px] font-mono"
                       />
                       <button
                         type="submit"
-                        className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs font-mono font-semibold rounded-lg transition-colors shrink-0"
+                        className="folio-btn-ghost rounded-lg px-2.5 py-1 font-mono text-[10px] cursor-pointer"
                       >
                         Add
                       </button>
                     </form>
                   </div>
 
-                  {/* Hallucination Guardrail Unsupported Warning Alert */}
+                  {/* Guardrail Warning */}
                   {unsupportedSentences.length > 0 && (
-                    <div className="p-4 bg-orange-500/10 border border-orange-500/30 rounded-xl space-y-2">
-                      <div className="flex items-center gap-2 text-orange-400 text-xs font-mono font-bold uppercase">
-                        <AlertTriangle className="h-4 w-4" />
-                        Hallucination Guardrail Check Flagged ({unsupportedSentences.length}) Claims
-                      </div>
-                      <p className="text-[11px] text-slate-300 leading-relaxed font-sans">
-                        Our post-generation safety model (C8 Prompt) cross-referenced this generated study note with the source text chunk embeddings and flagged the following claims as lacking direct proof:
+                    <div
+                      className="rounded-xl p-4 space-y-2"
+                      style={{
+                        backgroundColor: 'var(--warn-soft)',
+                        border: '1px solid rgba(212,161,94,0.32)',
+                      }}
+                    >
+                      <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-warn font-medium">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        {unsupportedSentences.length} Unverified Claims Flagged
                       </p>
-                      <ul className="list-disc pl-5 text-[11px] text-slate-400 font-mono space-y-1.5">
+                      <ul className="list-disc pl-5 text-xs text-ink-secondary space-y-1">
                         {unsupportedSentences.map((sent, i) => (
                           <li key={i}>{sent}</li>
                         ))}
@@ -1244,205 +1173,178 @@ export default function NotesEngine({ subjects, selectedSubject }: NotesEnginePr
                     </div>
                   )}
 
-                  {/* C9. Key Takeaways Summary Section */}
+                  {/* Key Takeaways Block */}
                   {summarizeEnabled && (
-                    <div className="bg-slate-950/65 border border-accent-blue/20 rounded-xl p-5 space-y-3.5 shadow-lg relative overflow-hidden">
-                      {/* Decorative Accent Glow */}
-                      <div className="absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b from-accent-blue to-accent-teal" />
-                      
+                    <div
+                      className="rounded-xl p-5 space-y-3"
+                      style={{
+                        backgroundColor: 'var(--accent-soft)',
+                        borderLeft: '2px solid var(--accent)',
+                      }}
+                    >
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-accent-blue">
-                          <Sparkles className="h-4 w-4 animate-pulse text-accent-teal" />
+                        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent flex items-center gap-1.5">
+                          <Sparkles className="h-3.5 w-3.5" />
                           Key Takeaways
-                        </div>
+                        </span>
                         {summarizing && (
-                          <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
-                            <RefreshCw className="h-3 w-3 animate-spin text-accent-teal" />
-                            Summarizing note...
-                          </div>
-                        )}
-                        {!isOnline && !note.summary_md && (
-                          <div className="text-[10px] font-mono text-amber-500 flex items-center gap-1">
-                            <WifiOff className="h-3 w-3" />
-                            Offline Mode
-                          </div>
+                          <span className="font-mono text-[10px] text-ink-muted flex items-center gap-1">
+                            <RefreshCw className="h-3 w-3 animate-spin" /> Summarizing…
+                          </span>
                         )}
                       </div>
-
                       {summarizing ? (
-                        /* Takeaways Shimmer Loader */
-                        <div className="space-y-3 pl-2.5">
-                          <div className="flex items-center gap-2.5">
-                            <div className="h-1.5 w-1.5 rounded-full bg-accent-blue/30 animate-pulse" />
-                            <div className="h-3 w-5/6 bg-slate-800/80 rounded animate-shimmer" />
-                          </div>
-                          <div className="flex items-center gap-2.5">
-                            <div className="h-1.5 w-1.5 rounded-full bg-accent-blue/30 animate-pulse" />
-                            <div className="h-3 w-3/4 bg-slate-800/80 rounded animate-shimmer" />
-                          </div>
-                          <div className="flex items-center gap-2.5">
-                            <div className="h-1.5 w-1.5 rounded-full bg-accent-blue/30 animate-pulse" />
-                            <div className="h-3 w-4/5 bg-slate-800/80 rounded animate-shimmer" />
-                          </div>
+                        <div className="space-y-2">
+                          <div className="h-3 w-5/6 rounded skeleton" />
+                          <div className="h-3 w-3/4 rounded skeleton" />
                         </div>
                       ) : note.summary_md ? (
-                        /* Render Bullet Takeaways */
-                        <div className="prose prose-invert max-w-none text-xs text-slate-300 leading-relaxed pl-1">
-                          <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>{note.summary_md}</ReactMarkdown>
+                        <div className="tattva-prose text-sm">
+                          <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
+                            {note.summary_md}
+                          </ReactMarkdown>
                         </div>
-                      ) : !isOnline ? (
-                        <p className="text-xs text-slate-400 italic pl-1 font-mono">
-                          Takeaways summary not cached. Connect online to generate.
-                        </p>
                       ) : (
-                        <p className="text-xs text-slate-400 italic pl-1 font-mono">
-                          Ready to summarize notes. Toggle to active.
+                        <p className="text-xs italic text-ink-muted">
+                          {isOnline ? 'Toggle takeaways to summarize.' : 'Not cached offline.'}
                         </p>
                       )}
                     </div>
                   )}
 
-                  {/* Rendered Study Note Content */}
-                  <div className="prose prose-invert prose-slate max-w-none text-slate-300 text-sm leading-relaxed space-y-4">
-                    {renderNoteMarkdown(note.content_md)}
-                  </div>
+                  {/* Main Markdown Prose */}
+                  <div className="tattva-prose">{renderNoteMarkdown(note.content_md)}</div>
 
-                  {/* Auto-Generate Spaced Repetition Decks */}
-                  <div className="border-t border-slate-800/80 pt-6 mt-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-950/30 -mx-6 -mb-6 p-6 rounded-b-2xl">
-                    <div className="space-y-1">
-                      <p className="text-xs font-mono font-semibold text-white">Generate Spaced Repetition flashcards</p>
-                      <p className="text-[10px] text-slate-400">Instantly convert these RAG study notes into flashcards with SM-2 scheduling</p>
-                      {autoFcError && (
-                        <p className="text-[10px] font-mono text-rose-400 pt-1">{autoFcError}</p>
-                      )}
+                  {/* Flashcard Generation Footer */}
+                  <div
+                    className="pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    style={{ borderTop: '1px solid var(--border)' }}
+                  >
+                    <div>
+                      <p className="text-xs font-medium text-ink">Turn note into spaced flashcards</p>
+                      <p className="text-[11px] text-ink-muted mt-0.5">
+                        Auto-schedules SM-2 recall prompts from verified content.
+                      </p>
+                      {autoFcError && <p className="font-mono text-[10px] text-danger mt-1">{autoFcError}</p>}
                     </div>
                     <button
+                      type="button"
                       onClick={handleAutoGenerateFlashcards}
                       disabled={autoFcStatus === 'generating' || isOfflineLoaded}
-                      className={`px-4 py-2.5 rounded-xl text-xs font-mono font-semibold transition-all flex items-center gap-2 ${
-                        isOfflineLoaded ? 'bg-slate-850 text-slate-500 cursor-not-allowed border border-slate-800' :
-                        autoFcStatus === 'success' ? 'bg-emerald-500 text-slate-950' :
-                        autoFcStatus === 'generating' ? 'bg-slate-800 text-slate-500 cursor-not-allowed' :
-                        'bg-accent-blue hover:bg-accent-blue/80 text-white shadow-md'
-                      }`}
+                      className="folio-btn-primary rounded-xl px-4 py-2.5 font-mono text-[11px] font-medium flex items-center gap-2 disabled:opacity-45 shrink-0 cursor-pointer"
                     >
-                      <Brain className="h-4 w-4" />
-                      {isOfflineLoaded ? 'Unavailable Offline' :
-                       autoFcStatus === 'generating' ? 'AI Analyzing...' :
-                       autoFcStatus === 'success' ? 'Spaced Deck Created!' : 'Auto-Generate Spaced Cards'}
+                      <Brain className="h-3.5 w-3.5" />
+                      {isOfflineLoaded
+                        ? 'Offline'
+                        : autoFcStatus === 'generating'
+                        ? 'Generating…'
+                        : autoFcStatus === 'success'
+                        ? 'Deck Created'
+                        : 'Create Flashcards'}
                     </button>
                   </div>
-
                 </div>
               ) : (
-                // NO NOTE GENERATED FOR THIS DEPTH LEVEL
-                <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center space-y-4">
-                  <div className="p-4 bg-slate-950 border border-slate-800 text-accent-blue rounded-2xl shadow">
-                    <Brain className="h-8 w-8" />
+                <div className="flex flex-col items-center justify-center text-center py-28 space-y-5">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl folio-inset text-accent">
+                    <BookOpen className="h-5 w-5" />
                   </div>
                   <div className="space-y-1.5 max-w-sm">
-                    <h3 className="text-sm font-mono font-bold text-slate-200">No {depth === '2mark' ? '2-Mark' : depth === '6mark' ? '6-Mark' : '10-Mark'} Study Notes Available</h3>
-                    <p className="text-xs text-slate-400 font-sans">
-                      This topic doesn't have study notes cached at this exam depth. Trigger our grounding generation pipelines using parsed PDF chunks.
+                    <h3 className="font-serif text-2xl font-medium text-ink">
+                      No {depth === '2mark' ? '2-Mark' : depth === '6mark' ? '6-Mark' : '10-Mark'} note yet
+                    </h3>
+                    <p className="text-xs text-ink-muted leading-relaxed">
+                      Synthesize a citation-grounded note from your indexed chunks, or author a custom draft.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-center gap-3">
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
                     <button
+                      type="button"
                       onClick={handleGenerateNotes}
                       disabled={generating || !isOnline}
-                      className="px-5 py-2.5 bg-accent-blue hover:bg-accent-blue/80 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl text-xs font-mono font-bold transition-all shadow-md flex items-center gap-2 hover:scale-[1.01]"
+                      className="folio-btn-accent rounded-xl px-5 py-2.5 font-mono text-xs font-medium flex items-center gap-2 disabled:opacity-45 cursor-pointer"
                     >
-                      {!isOnline ? (
-                        <>
-                          <WifiOff className="h-4 w-4 text-slate-500" />
-                          Generation Offline
-                        </>
-                      ) : generating ? (
-                        <>
-                          <Sparkles className="h-4 w-4 animate-spin" />
-                          Generating RAG Notes...
-                        </>
-                      ) : (
-                        <>
-                          <Play className="h-4 w-4" />
-                          Assemble Grounded Study Notes
-                        </>
-                      )}
+                      {!isOnline ? <WifiOff className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                      {!isOnline ? 'Offline' : 'Assemble Grounded Note'}
                     </button>
-
                     <button
+                      type="button"
                       onClick={() => {
                         setEditContent('');
                         setIsEditing(true);
                       }}
-                      className="px-5 py-2.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 rounded-xl text-xs font-mono font-bold transition-all shadow-md flex items-center gap-2 hover:scale-[1.01]"
+                      className="folio-btn-ghost rounded-xl px-5 py-2.5 font-mono text-xs flex items-center gap-2 cursor-pointer"
                     >
-                      <PenSquare className="h-4 w-4 text-accent-blue" />
+                      <PenSquare className="h-3.5 w-3.5" />
                       Write Custom Note
                     </button>
                   </div>
                 </div>
               )
             ) : (
-              // NO TOPIC SELECTED
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-500 font-mono text-xs">
-                Select a module and topic to begin.
-              </div>
-            )}
-
-          </TiltCard>
-
-        </div>
-
-        {/* 3. Citations & References Panel (Right column inside 3/4 workspace) */}
-        <div className="lg:col-span-1 space-y-4">
-          
-          {/* Active Citations List */}
-          <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl space-y-4 shadow-lg min-h-[300px]">
-            <h3 className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wider pb-2 border-b border-slate-800">Verified Sources</h3>
-            
-            {citations.length === 0 ? (
-              <p className="text-xs text-slate-500 italic p-2 font-mono">
-                No citations found. Factual claims require document matching.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                <p className="text-[10px] text-slate-400 font-sans leading-relaxed">
-                  Every factual paragraph generated in Tattva is strictly cited to ensure academic integrity:
-                </p>
-                {citations.map((cite, i) => (
-                  <div key={i} className="p-2.5 bg-slate-950 border border-slate-800 rounded-lg space-y-1">
-                    <p className="text-xs font-medium text-slate-200 truncate">{cite.file}</p>
-                    <div className="flex items-center justify-between text-[10px] font-mono text-accent-teal">
-                      <span>Engineering Reference</span>
-                      <span>Page {cite.page}</span>
-                    </div>
-                  </div>
-                ))}
+              <div className="flex items-center justify-center py-28 font-mono text-xs text-ink-muted">
+                Select a module and topic to begin reading.
               </div>
             )}
           </div>
+        </div>
 
-          {/* Generation Pipeline Context Panel */}
-          <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl space-y-3 shadow-lg">
-            <h3 className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wider">Note Architecture Rules</h3>
-            <div className="space-y-2.5 text-[11px] leading-relaxed text-slate-400">
-              <div className="p-2 bg-slate-950 rounded border border-slate-800/60 font-mono text-[10px]">
-                <strong className="text-slate-200">2-Mark Depth:</strong> Focused definition/formula in 2-4 sentences max.
+        {/* Right Citations Rail */}
+        <div className="lg:col-span-4 space-y-4">
+          <BlurFade delay={0.1}>
+            <div className="folio-card rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between pb-3" style={{ borderBottom: '1px solid var(--border)' }}>
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                  Verified Sources
+                </span>
+                <span className="font-mono text-[10px] text-ink-muted tabular-nums">{citations.length}</span>
               </div>
-              <div className="p-2 bg-slate-950 rounded border border-slate-800/60 font-mono text-[10px]">
-                <strong className="text-slate-200">6-Mark Depth:</strong> Definition + detailed explanation + one real example or diagram reference.
-              </div>
-              <div className="p-2 bg-slate-950 rounded border border-slate-800/60 font-mono text-[10px]">
-                <strong className="text-slate-200">10-Mark Depth:</strong> Full comprehensive breakdown, sub-points, advantage/disadvantage comparisons, and process flowchart.
+
+              {citations.length === 0 ? (
+                <p className="text-xs italic text-ink-muted leading-relaxed">
+                  Citations appear automatically once factual claims match indexed documents.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {citations.map((cite, i) => (
+                    <div key={i} className="folio-inset rounded-xl p-3 space-y-1">
+                      <p className="text-xs font-medium text-ink truncate" title={cite.file}>
+                        {cite.file}
+                      </p>
+                      <div className="flex items-center justify-between font-mono text-[10px]">
+                        <span className="text-ink-subtle">Textbook ref</span>
+                        <span className="text-accent">p. {cite.page}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </BlurFade>
+
+          <BlurFade delay={0.14}>
+            <div className="folio-card rounded-2xl p-5 space-y-3">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                Marking Calibration
+              </span>
+              <div className="space-y-2 text-[11px] text-ink-muted leading-relaxed">
+                <p>
+                  <strong className="font-mono text-[10px] uppercase text-ink">2-Mark ·</strong>{' '}
+                  Crisp definition and formula in 2–4 lines.
+                </p>
+                <p>
+                  <strong className="font-mono text-[10px] uppercase text-ink">6-Mark ·</strong>{' '}
+                  Definition, structured explanation, and worked example.
+                </p>
+                <p>
+                  <strong className="font-mono text-[10px] uppercase text-ink">10-Mark ·</strong>{' '}
+                  Full essay, trade-offs, derivations, and flowchart.
+                </p>
               </div>
             </div>
-          </div>
-
+          </BlurFade>
         </div>
-
       </div>
-
     </div>
   );
 }

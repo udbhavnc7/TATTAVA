@@ -1,15 +1,27 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Brain, Star, CheckCircle, RefreshCw, HelpCircle, Layers, ArrowRight, FileSpreadsheet } from 'lucide-react';
+import {
+  Brain, CheckCircle2, RefreshCw, FileSpreadsheet, RotateCw, Sparkles,
+} from 'lucide-react';
 import { Subject, Flashcard, Topic } from '../types';
 import { exportFlashcardsToAnkiCSV } from '../utils/exportManager';
 import TiltCard from './TiltCard';
+import BlurFade from './ui/BlurFade';
+import NumberTicker from './ui/NumberTicker';
 
 interface FlashcardsReviewProps {
   subjects: Subject[];
   selectedSubject: Subject | null;
 }
 
-export default function FlashcardsReview({ subjects, selectedSubject }: FlashcardsReviewProps) {
+const RATINGS = [
+  { val: 1, label: 'Forgot', color: 'var(--danger)', soft: 'var(--danger-soft)' },
+  { val: 2, label: 'Hard', color: 'var(--warn)', soft: 'var(--warn-soft)' },
+  { val: 3, label: 'Effort', color: 'var(--accent)', soft: 'var(--accent-soft)' },
+  { val: 4, label: 'Good', color: 'var(--info)', soft: 'var(--info-soft)' },
+  { val: 5, label: 'Perfect', color: 'var(--ok)', soft: 'var(--ok-soft)' },
+];
+
+export default function FlashcardsReview({ selectedSubject }: FlashcardsReviewProps) {
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [activeTopicId, setActiveTopicId] = useState<string>('all');
@@ -26,7 +38,6 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
   const ratingPending = useRef(false);
   const advanceTimer = useRef<number | undefined>(undefined);
 
-  // Stats
   const [showSummary, setShowSummary] = useState(false);
 
   // Form
@@ -69,12 +80,9 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
       const data: Flashcard[] = await res.json();
       if (signal.aborted) return;
       setFlashcards(data);
-      
-      // Filter for due cards: next_review_at is in the past, or repetitions = 0
+
       const now = new Date();
-      const due = data.filter(fc => {
-        return new Date(fc.next_review_at) <= now || fc.repetitions === 0;
-      });
+      const due = data.filter((fc) => new Date(fc.next_review_at) <= now || fc.repetitions === 0);
       setReviewQueue(due);
       setCurrentIndex(0);
       setReviewedCount(0);
@@ -90,8 +98,6 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
   const fetchTopics = async (signal: AbortSignal) => {
     if (!selectedSubject) return;
     try {
-      // Scope topics to the selected subject's modules to prevent cross-subject
-      // deck contamination (wrong-subject cards were being added previously).
       const modRes = await fetch(`/api/modules?subjectId=${selectedSubject.id}`, { signal });
       const modules = await modRes.json();
       const topicPromises = modules.map((m: any) =>
@@ -118,8 +124,8 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
         body: JSON.stringify({
           topic_id: activeTopicId,
           question: newQuestion,
-          answer: newAnswer
-        })
+          answer: newAnswer,
+        }),
       });
       if (res.ok) {
         setNewQuestion('');
@@ -142,19 +148,18 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
     try {
       const resNotes = await fetch(`/api/notes?topicId=${activeTopicId}`);
       if (!resNotes.ok) {
-        throw new Error("Failed to search study notes for this topic.");
+        throw new Error('Failed to search study notes for this topic.');
       }
       const notesList = await resNotes.json();
       if (!notesList || notesList.length === 0) {
-        setAiErrorMessage("No study notes exist for this topic yet! Generate notes in the Notes Engine first.");
+        setAiErrorMessage('No study notes exist for this topic yet. Generate notes in Grounded Notes first.');
         return;
       }
       const DEPTH_PRIORITY = ['10mark', '6mark', '2mark'];
-      const noteToUse = DEPTH_PRIORITY
-        .map(d => notesList.find((n: any) => n.depth === d))
-        .find(Boolean) || notesList[0];
+      const noteToUse =
+        DEPTH_PRIORITY.map((d) => notesList.find((n: any) => n.depth === d)).find(Boolean) || notesList[0];
       if (!noteToUse || !noteToUse.content_md) {
-        setAiErrorMessage("Note content is empty. Please regenerate notes.");
+        setAiErrorMessage('Note content is empty. Please regenerate notes.');
         return;
       }
 
@@ -163,21 +168,21 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           topicId: activeTopicId,
-          noteText: noteToUse.content_md
-        })
+          noteText: noteToUse.content_md,
+        }),
       });
 
       if (!resGen.ok) {
         const errorData = await resGen.json();
-        throw new Error(errorData.error || "Failed to auto-generate flashcards.");
+        throw new Error(errorData.error || 'Failed to auto-generate flashcards.');
       }
 
       const genData = await resGen.json();
-      setAiSuccessMessage(genData.message || "Generated flashcards successfully!");
+      setAiSuccessMessage(genData.message || 'Generated flashcards successfully.');
       fetchFlashcards(signal);
     } catch (err: any) {
       console.error(err);
-      setAiErrorMessage(err.message || "Flashcard generation failed.");
+      setAiErrorMessage(err.message || 'Flashcard generation failed.');
     } finally {
       setGeneratingAI(false);
     }
@@ -187,7 +192,7 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
     const currentCard = reviewQueue[currentIndex];
     const signal = deckRequest.current?.signal;
     if (!currentCard || !signal || signal.aborted || ratingPending.current) return;
-    // React can batch input events; lock before issuing the POST, not after rendering.
+    // Lock synchronously before issuing the POST to guard against rapid repeat ratings.
     ratingPending.current = true;
     setRatingStatus('saving');
     try {
@@ -195,14 +200,14 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: currentCard.id, rating }),
-        signal
+        signal,
       });
       if (signal.aborted) return;
       if (!res.ok) throw new Error('Rating was not saved');
 
       setIsFlipped(false);
       advanceTimer.current = window.setTimeout(() => {
-        setReviewedCount(prev => prev + 1);
+        setReviewedCount((prev) => prev + 1);
         if (currentIndex + 1 < reviewQueue.length) {
           setCurrentIndex(currentIndex + 1);
         } else {
@@ -210,7 +215,7 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
         }
         ratingPending.current = false;
         setRatingStatus('idle');
-      }, 150);
+      }, 160);
     } catch {
       if (signal.aborted) return;
       ratingPending.current = false;
@@ -218,282 +223,374 @@ export default function FlashcardsReview({ subjects, selectedSubject }: Flashcar
     }
   };
 
+  // Tactile keyboard shortcuts: Space to flip, 1-5 to rate once flipped
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (loading || showSummary || reviewQueue.length === 0) return;
+
+      if (e.code === 'Space' && !ratingPending.current) {
+        e.preventDefault();
+        setIsFlipped((prev) => !prev);
+      } else if (isFlipped && ['1', '2', '3', '4', '5'].includes(e.key) && !ratingPending.current) {
+        handleRateCard(Number(e.key));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [loading, showSummary, reviewQueue.length, isFlipped, currentIndex]);
+
   const getTopicName = (topicId: string) => {
-    const t = topics.find(topic => topic.id === topicId);
+    const t = topics.find((topic) => topic.id === topicId);
     return t ? t.name : 'Engineering Core';
   };
 
   return (
-    <div id="flashcards-review" className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-      
-      {/* 1. Left controls (1/3 space) */}
-      <div className="xl:col-span-1 space-y-6">
-        
-        {/* Topic Filter */}
-        <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-lg space-y-3">
-          <h3 className="text-xs font-mono font-bold text-slate-400 uppercase tracking-wider">Select Deck Topic</h3>
-          <select
-            value={activeTopicId}
-            onChange={(e) => setActiveTopicId(e.target.value)}
-            className="w-full bg-slate-950 text-white border border-slate-800 rounded-lg p-2.5 text-xs font-mono focus:border-accent-blue focus:outline-none cursor-pointer"
-          >
-            <option value="all">All Topics (Combined Decks)</option>
-            {topics.map(t => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
-
-          {/* Quick status counts */}
-          <div className="grid grid-cols-2 gap-2 pt-2">
-            <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800 text-center">
-              <span className="block text-xl font-bold font-mono text-accent-blue">{flashcards.length}</span>
-              <span className="text-[10px] text-slate-400 font-mono">Total Cards</span>
+    <div id="flashcards-review" className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      {/* Left Deck Rail */}
+      <div className="xl:col-span-4 space-y-6">
+        <BlurFade delay={0.03}>
+          <div className="folio-card rounded-2xl p-6 space-y-4">
+            <div>
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+                Deck Scope
+              </span>
+              <h3 className="font-serif text-xl font-medium text-ink mt-0.5">Select Deck Topic</h3>
             </div>
-            <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800 text-center">
-              <span className="block text-xl font-bold font-mono text-accent-teal">{reviewQueue.length}</span>
-              <span className="text-[10px] text-slate-400 font-mono">Due for Review</span>
-            </div>
-          </div>
 
-          {/* Export Deck to Anki CSV */}
-          {flashcards.length > 0 && (
-            <button
-              onClick={() => {
-                const deckName = activeTopicId === 'all' 
-                  ? (selectedSubject?.name || "Subject_Combined") 
-                  : getTopicName(activeTopicId);
-                exportFlashcardsToAnkiCSV(flashcards, deckName);
-              }}
-              className="w-full mt-2 py-2.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white rounded-xl text-xs font-mono font-bold transition-all flex items-center justify-center gap-1.5 shadow-md active:scale-95"
-              title="Download flashcards in Anki CSV format"
+            <select
+              aria-label="Select deck topic"
+              value={activeTopicId}
+              onChange={(e) => setActiveTopicId(e.target.value)}
+              className="folio-input tattava-select w-full rounded-xl py-2.5 pl-3 font-mono text-xs cursor-pointer"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-accent-teal" />
-              <span>Export to Anki</span>
-            </button>
-          )}
-        </div>
+              <option value="all">All Topics (Combined Decks)</option>
+              {topics.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
 
-        {/* AI Flashcard Generator Card */}
-        {activeTopicId !== 'all' && (
-          <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-lg space-y-4">
-            <div className="flex items-center gap-2 text-white">
-              <Brain className="h-4 w-4 text-accent-teal" />
-              <h3 className="text-xs font-mono font-bold uppercase tracking-wider">AI Auto-Generate Deck</h3>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="folio-inset rounded-xl p-3.5 text-center">
+                <span className="block font-display text-3xl text-ink leading-none">
+                  <NumberTicker value={flashcards.length} />
+                </span>
+                <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.14em] text-ink-muted">
+                  Total Cards
+                </span>
+              </div>
+              <div className="folio-inset rounded-xl p-3.5 text-center">
+                <span className="block font-display text-3xl text-accent leading-none">
+                  <NumberTicker value={reviewQueue.length} />
+                </span>
+                <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.14em] text-ink-muted">
+                  Due Today
+                </span>
+              </div>
             </div>
-            <p className="text-[11px] text-slate-400 font-sans leading-relaxed">
-              Instantly create a flashcard deck calibrated with spaced-repetition tags based on your generated study notes for this topic.
-            </p>
-            
-            <button
-              onClick={handleAIGenerateCards}
-              disabled={generatingAI}
-              className="w-full py-2.5 bg-accent-teal hover:bg-accent-teal/80 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 rounded-xl text-xs font-mono font-bold transition-all shadow flex items-center justify-center gap-1.5"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${generatingAI ? 'animate-spin' : ''}`} />
-              {generatingAI ? 'Analyzing Notes...' : 'AI Auto-Generate Deck'}
-            </button>
 
-            {aiSuccessMessage && (
-              <p className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 p-2 rounded-lg border border-emerald-500/20">
-                {aiSuccessMessage}
-              </p>
-            )}
-            {aiErrorMessage && (
-              <p className="text-[10px] font-mono text-amber-500 bg-amber-500/10 p-2 rounded-lg border border-amber-500/20">
-                {aiErrorMessage}
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Custom Flashcard Creator (only active if a specific topic is selected) */}
-        {activeTopicId !== 'all' && (
-          <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-lg space-y-4">
-            <h3 className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wider pb-2 border-b border-slate-800">Create Custom Card</h3>
-            
-            <form onSubmit={handleAddCard} className="space-y-4">
-              <div>
-                <label className="block text-[10px] font-mono text-slate-400 mb-1">Front Question</label>
-                <textarea
-                  placeholder="e.g., What is sliding window utilization formula?"
-                  value={newQuestion}
-                  onChange={(e) => setNewQuestion(e.target.value)}
-                  rows={2}
-                  className="w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-lg p-2 text-xs focus:border-accent-blue focus:outline-none"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-mono text-slate-400 mb-1">Back Answer</label>
-                <textarea
-                  placeholder="e.g., U = N * (1 - p) / (N * (1 - p) + 2a)"
-                  value={newAnswer}
-                  onChange={(e) => setNewAnswer(e.target.value)}
-                  rows={3}
-                  className="w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-lg p-2 text-xs focus:border-accent-blue focus:outline-none"
-                  required
-                />
-              </div>
-
+            {flashcards.length > 0 && (
               <button
-                type="submit"
-                disabled={addingCard}
-                className="w-full py-2 bg-slate-950 hover:bg-slate-800 disabled:bg-slate-900 border border-slate-800 text-white rounded-lg text-xs font-mono font-bold transition-all"
+                type="button"
+                onClick={() => {
+                  const deckName =
+                    activeTopicId === 'all'
+                      ? selectedSubject?.name || 'Subject_Combined'
+                      : getTopicName(activeTopicId);
+                  exportFlashcardsToAnkiCSV(flashcards, deckName);
+                }}
+                className="folio-btn-ghost w-full rounded-xl py-2.5 px-3 font-mono text-[11px] flex items-center justify-center gap-2 cursor-pointer"
               >
-                {addingCard ? 'Creating...' : '+ Create Flashcard'}
+                <FileSpreadsheet className="h-3.5 w-3.5 text-accent" />
+                Export Deck (Anki CSV)
               </button>
-            </form>
+            )}
           </div>
+        </BlurFade>
+
+        {activeTopicId !== 'all' && (
+          <BlurFade delay={0.07}>
+            <div className="folio-card rounded-2xl p-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-accent" />
+                <h3 className="font-serif text-lg font-medium text-ink">AI Auto-Generate</h3>
+              </div>
+              <p className="text-xs text-ink-muted leading-relaxed">
+                Synthesize spaced-repetition cards straight from your grounded notes for this topic.
+              </p>
+              <button
+                type="button"
+                onClick={handleAIGenerateCards}
+                disabled={generatingAI}
+                className="folio-btn-accent w-full rounded-xl py-2.5 font-mono text-xs font-medium flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${generatingAI ? 'animate-spin' : ''}`} />
+                {generatingAI ? 'Analyzing Notes…' : 'Generate From Notes'}
+              </button>
+              {aiSuccessMessage && (
+                <p
+                  className="rounded-xl p-2.5 font-mono text-[10px]"
+                  style={{ backgroundColor: 'var(--ok-soft)', color: 'var(--ok)' }}
+                >
+                  {aiSuccessMessage}
+                </p>
+              )}
+              {aiErrorMessage && (
+                <p
+                  className="rounded-xl p-2.5 font-mono text-[10px]"
+                  style={{ backgroundColor: 'var(--warn-soft)', color: 'var(--warn)' }}
+                >
+                  {aiErrorMessage}
+                </p>
+              )}
+            </div>
+          </BlurFade>
         )}
 
+        {activeTopicId !== 'all' && (
+          <BlurFade delay={0.11}>
+            <div className="folio-card rounded-2xl p-6 space-y-4">
+              <h3 className="font-serif text-lg font-medium text-ink pb-2" style={{ borderBottom: '1px solid var(--border)' }}>
+                Create Custom Card
+              </h3>
+              <form onSubmit={handleAddCard} className="space-y-3.5">
+                <div>
+                  <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted mb-1">
+                    Front (Prompt)
+                  </label>
+                  <textarea
+                    placeholder="What is the sliding window utilization formula?"
+                    value={newQuestion}
+                    onChange={(e) => setNewQuestion(e.target.value)}
+                    rows={2}
+                    className="folio-input w-full rounded-xl p-2.5 text-xs resize-none"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted mb-1">
+                    Back (Answer)
+                  </label>
+                  <textarea
+                    placeholder="U = N(1 - p) / (N(1 - p) + 2a)"
+                    value={newAnswer}
+                    onChange={(e) => setNewAnswer(e.target.value)}
+                    rows={3}
+                    className="folio-input w-full rounded-xl p-2.5 text-xs resize-none"
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={addingCard}
+                  className="folio-btn-primary w-full rounded-xl py-2.5 font-mono text-xs font-medium disabled:opacity-50 cursor-pointer"
+                >
+                  {addingCard ? 'Creating…' : '+ Create Flashcard'}
+                </button>
+              </form>
+            </div>
+          </BlurFade>
+        )}
       </div>
 
-      {/* 2. Right Workspace Display (2/3 space) */}
-      <div className="xl:col-span-2 space-y-6">
-        
-        {/* Active Spaced-Repetition Review Arena */}
-        <TiltCard className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl min-h-[450px] flex flex-col justify-between" intensity={5}>
-          
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3 font-mono text-xs text-slate-400">
-            <span>SPACED REPETITION STUDY CENTER</span>
-            <span>Card {reviewQueue.length > 0 && !showSummary ? `${currentIndex + 1} of ${reviewQueue.length}` : '0 of 0'}</span>
-          </div>
-
-          {loading ? (
-            <div className="flex flex-col items-center justify-center py-20 space-y-2">
-              <RefreshCw className="h-6 w-6 text-slate-400 animate-spin" />
-              <p className="text-xs text-slate-500 font-mono">Calibrating interval records...</p>
+      {/* Right Recall Stage */}
+      <div className="xl:col-span-8">
+        <BlurFade delay={0.06}>
+          <TiltCard className="folio-card rounded-2xl p-6 sm:p-8 min-h-[520px] flex flex-col justify-between" intensity={2.5}>
+            {/* Header Strip */}
+            <div
+              className="flex items-center justify-between pb-4 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted"
+              style={{ borderBottom: '1px solid var(--border)' }}
+            >
+              <span>SM-2 Active Recall</span>
+              <span className="tabular-nums">
+                {reviewQueue.length > 0 && !showSummary
+                  ? `Card ${currentIndex + 1} / ${reviewQueue.length}`
+                  : '0 / 0'}
+              </span>
             </div>
-          ) : showSummary ? (
-            /* Summary Completed Display */
-            <div className="flex flex-col items-center justify-center text-center space-y-4 py-12">
-              <div className="p-4 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-2xl shadow">
-                <CheckCircle className="h-8 w-8" />
-              </div>
-              <div className="space-y-1.5 max-w-sm">
-                <h3 className="text-base font-mono font-bold text-slate-200">Session Review Completed!</h3>
-                <p className="text-xs text-slate-400">
-                  You reviewed {reviewedCount} flashcards in this deck. The SuperMemo SM-2 interval logs have calculated next review triggers for optimal brain retention.
+
+            {loading ? (
+              <div className="flex flex-1 flex-col items-center justify-center py-20 gap-3">
+                <RefreshCw className="h-5 w-5 text-accent animate-spin" />
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+                  Calibrating intervals…
                 </p>
               </div>
-              <button 
-                onClick={() => fetchFlashcards()}
-                className="px-5 py-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl text-xs font-mono text-slate-200 transition-colors"
-              >
-                Review Decks Again
-              </button>
-            </div>
-          ) : reviewQueue.length === 0 ? (
-            /* Empty state (No due cards) */
-            <div className="flex flex-col items-center justify-center text-center space-y-4 py-16">
-              <div className="p-4 bg-slate-950 text-slate-400 border border-slate-800 rounded-2xl shadow">
-                <Brain className="h-8 w-8 text-accent-teal" />
+            ) : showSummary ? (
+              <div className="flex flex-1 flex-col items-center justify-center text-center py-16 space-y-5">
+                <div
+                  className="flex h-14 w-14 items-center justify-center rounded-2xl"
+                  style={{
+                    backgroundColor: 'var(--ok-soft)',
+                    border: '1px solid rgba(110, 168, 138, 0.35)',
+                    color: 'var(--ok)',
+                  }}
+                >
+                  <CheckCircle2 className="h-7 w-7" />
+                </div>
+                <div className="space-y-1.5 max-w-sm">
+                  <h3 className="font-serif text-2xl font-medium text-ink">Session Complete</h3>
+                  <p className="text-xs text-ink-muted leading-relaxed">
+                    You reviewed {reviewedCount} {reviewedCount === 1 ? 'card' : 'cards'}. Next intervals are scheduled automatically via SuperMemo-2.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fetchFlashcards()}
+                  className="folio-btn-ghost rounded-xl px-5 py-2.5 font-mono text-xs cursor-pointer"
+                >
+                  Review Deck Again
+                </button>
               </div>
-              <div className="space-y-1 max-w-xs">
-                <h3 className="text-xs font-mono font-bold text-slate-200">Decks Are Clear!</h3>
-                <p className="text-[11px] text-slate-400">
-                  There are no flashcards due for spaced repetition right now. Browse your study notes to auto-generate card items or check back later!
-                </p>
-              </div>
-            </div>
-          ) : (
-            /* ACTIVE CARD IN REVIEW WITH 3D FLIP */
-            <div className="my-6 flex flex-col items-center justify-center flex-1">
-              
-              {/* Flip Card Wrapper */}
-              <div 
-                onClick={() => { if (!ratingPending.current) setIsFlipped(!isFlipped); }}
-                className="w-full max-w-lg h-60 cursor-pointer select-none [perspective:1000px]"
-              >
-                <div className={`relative w-full h-full transition-transform duration-500 [transform-style:preserve-3d] ${isFlipped ? '[transform:rotateY(180deg)]' : ''}`}>
-                  
-                  {/* CARD FRONT (Question) */}
-                  <div className="absolute inset-0 w-full h-full bg-slate-950 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between [backface-visibility:hidden]">
-                    <div className="space-y-2">
-                      <span className="text-[9px] font-mono text-accent-blue uppercase font-bold tracking-widest bg-accent-blue/10 px-2 py-0.5 rounded">FRONT (QUESTION)</span>
-                      <p className="text-slate-100 text-sm font-semibold leading-relaxed pt-2">
-                        {reviewQueue[currentIndex].question}
-                      </p>
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-500 flex justify-between items-center border-t border-slate-800/60 pt-2.5">
-                      <span>Topic: {getTopicName(reviewQueue[currentIndex].topic_id)}</span>
-                      <span className="text-slate-400 font-bold">CLICK TO FLIP ANATOMY</span>
-                    </div>
-                  </div>
-
-                  {/* CARD BACK (Answer) */}
-                  <div className="absolute inset-0 w-full h-full bg-slate-950 border border-accent-teal/40 rounded-2xl p-6 flex flex-col justify-between [backface-visibility:hidden] [transform:rotateY(180deg)]">
-                    <div className="space-y-2">
-                      <span className="text-[9px] font-mono text-accent-teal uppercase font-bold tracking-widest bg-accent-teal/10 px-2 py-0.5 rounded">BACK (VERIFIED ANSWER)</span>
-                      <p className="text-slate-200 text-xs font-mono leading-relaxed pt-2 max-h-32 overflow-y-auto pr-1">
-                        {reviewQueue[currentIndex].answer}
-                      </p>
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-500 flex justify-between items-center border-t border-slate-800/60 pt-2.5">
-                      <span className="text-emerald-400">Recall Score Rating: 1 to 5</span>
-                      <span className="text-slate-400 font-bold">CLICK TO FLIP QUESTIONS</span>
-                    </div>
-                  </div>
-
+            ) : reviewQueue.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center text-center py-16 space-y-4">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl folio-inset text-accent">
+                  <Brain className="h-6 w-6" />
+                </div>
+                <div className="space-y-1.5 max-w-xs">
+                  <h3 className="font-serif text-2xl font-medium text-ink">Decks Are Clear</h3>
+                  <p className="text-xs text-ink-muted leading-relaxed">
+                    No flashcards are due right now. Select a topic on the left to generate or author new cards.
+                  </p>
                 </div>
               </div>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center py-8 gap-7">
+                {/* Tactile 3D Flipping Index Card */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!ratingPending.current) setIsFlipped(!isFlipped);
+                  }}
+                  aria-label={isFlipped ? 'Flip to question' : 'Flip to answer'}
+                  className="w-full max-w-xl h-64 sm:h-72 text-left cursor-pointer select-none [perspective:1200px] focus:outline-none"
+                >
+                  <div
+                    className={`relative h-full w-full transition-transform duration-500 [transform-style:preserve-3d] ${
+                      isFlipped ? '[transform:rotateY(180deg)]' : ''
+                    }`}
+                  >
+                    {/* FRONT */}
+                    <div
+                      className="absolute inset-0 rounded-2xl p-7 flex flex-col justify-between [backface-visibility:hidden]"
+                      style={{
+                        backgroundColor: 'var(--surface-elevated)',
+                        border: '1px solid var(--border-strong)',
+                        boxShadow: 'var(--shadow-card)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
+                          Question
+                        </span>
+                        <RotateCw className="h-3.5 w-3.5 text-ink-subtle" />
+                      </div>
+                      <p className="font-serif text-2xl leading-snug text-ink my-auto">
+                        {reviewQueue[currentIndex].question}
+                      </p>
+                      <div
+                        className="flex items-center justify-between pt-3 font-mono text-[10px] text-ink-subtle"
+                        style={{ borderTop: '1px solid var(--border)' }}
+                      >
+                        <span className="truncate pr-3">{getTopicName(reviewQueue[currentIndex].topic_id)}</span>
+                        <span className="shrink-0">Space to flip</span>
+                      </div>
+                    </div>
 
-              {/* Recall SM-2 Rating Controls */}
-              <div className="w-full max-w-lg mt-6 space-y-4">
-                {ratingStatus === 'saving' && (
-                  <p role="status" className="text-center text-xs text-slate-400">Saving rating…</p>
-                )}
-                {ratingStatus === 'error' && (
-                  <p role="alert" className="text-center text-xs text-amber-400">Could not save this rating. Try again.</p>
-                )}
-                {isFlipped ? (
-                  <div className="space-y-3">
-                    <p className="text-center text-[10px] font-mono text-slate-400">Rate your mental recall capability for interval adjustment:</p>
-                    <div className="grid grid-cols-5 gap-1.5 text-center">
-                      {[
-                        { val: 1, label: 'Forgot', style: 'bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30' },
-                        { val: 2, label: 'Struggled', style: 'bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 border border-orange-500/30' },
-                        { val: 3, label: 'Effort', style: 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30' },
-                        { val: 4, label: 'Correct', style: 'bg-teal-500/10 hover:bg-teal-500/20 text-teal-300 border border-teal-500/30' },
-                        { val: 5, label: 'Perfect', style: 'bg-emerald-500/15 hover:bg-emerald-500/35 text-emerald-400 border border-emerald-500/30' }
-                      ].map(r => (
-                        <button
-                          key={r.val}
-                          disabled={ratingStatus === 'saving'}
-                          onClick={() => handleRateCard(r.val)}
-                          className={`py-2 rounded-xl text-xs font-mono font-bold disabled:opacity-50 transition-all flex flex-col items-center justify-center gap-1 leading-none ${r.style}`}
-                        >
-                          <span className="text-lg font-bold">{r.val}</span>
-                          <span className="text-[8px] font-normal uppercase tracking-wider">{r.label}</span>
-                        </button>
-                      ))}
+                    {/* BACK */}
+                    <div
+                      className="absolute inset-0 rounded-2xl p-7 flex flex-col justify-between [backface-visibility:hidden] [transform:rotateY(180deg)]"
+                      style={{
+                        backgroundColor: 'var(--surface-inset)',
+                        border: '1px solid var(--accent-border)',
+                        boxShadow: 'var(--shadow-card)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ok">
+                          Verified Answer
+                        </span>
+                        <RotateCw className="h-3.5 w-3.5 text-ink-subtle" />
+                      </div>
+                      <p className="text-sm text-ink leading-relaxed my-auto max-h-40 overflow-y-auto pr-1">
+                        {reviewQueue[currentIndex].answer}
+                      </p>
+                      <div
+                        className="flex items-center justify-between pt-3 font-mono text-[10px] text-ink-subtle"
+                        style={{ borderTop: '1px solid var(--border)' }}
+                      >
+                        <span>Rate recall 1–5</span>
+                        <span>Click to return</span>
+                      </div>
                     </div>
                   </div>
-                ) : (
-                  <button
-                    disabled={ratingStatus === 'saving'}
-                    onClick={() => setIsFlipped(true)}
-                    className="w-full py-3 bg-accent-blue hover:bg-accent-blue/80 text-white rounded-xl text-xs font-mono font-bold transition-all flex items-center justify-center gap-2 shadow-lg"
-                  >
-                    <HelpCircle className="h-4 w-4" />
-                    Reveal Spaced repetition Answer
-                  </button>
-                )}
+                </button>
+
+                {/* Status Messages & Rating Bar */}
+                <div className="w-full max-w-xl space-y-3">
+                  {ratingStatus === 'saving' && (
+                    <p role="status" className="text-center font-mono text-[11px] text-ink-muted">
+                      Saving rating…
+                    </p>
+                  )}
+                  {ratingStatus === 'error' && (
+                    <p role="alert" className="text-center font-mono text-[11px] text-warn">
+                      Could not save this rating. Try again.
+                    </p>
+                  )}
+
+                  {isFlipped ? (
+                    <div className="space-y-2.5">
+                      <p className="text-center font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                        How well did you recall?
+                      </p>
+                      <div className="grid grid-cols-5 gap-2">
+                        {RATINGS.map((r) => (
+                          <button
+                            key={r.val}
+                            type="button"
+                            disabled={ratingStatus === 'saving'}
+                            onClick={() => handleRateCard(r.val)}
+                            className="rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 disabled:opacity-45 cursor-pointer"
+                            style={{
+                              backgroundColor: r.soft,
+                              color: r.color,
+                              border: '1px solid var(--border)',
+                            }}
+                          >
+                            <span className="font-display text-xl leading-none">{r.val}</span>
+                            <span className="font-mono text-[9px] uppercase tracking-wider">{r.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={ratingStatus === 'saving'}
+                      onClick={() => setIsFlipped(true)}
+                      className="folio-btn-primary w-full rounded-xl py-3 font-mono text-xs font-medium cursor-pointer"
+                    >
+                      Reveal Answer
+                    </button>
+                  )}
+                </div>
               </div>
+            )}
 
-            </div>
-          )}
-
-          {/* SM-2 calibration instructions */}
-          <div className="text-[10px] font-mono text-slate-500 border-t border-slate-800/60 pt-3 leading-relaxed">
-            <strong>Calibrated with SuperMemo-2 Spaced scheduling:</strong> Scores &lt; 3 trigger same-day reviews. Perfect recall scores (5) adjust multiplier weights (ease_factor) to trigger cards weeks in advance, optimizing memory traces.
-          </div>
-
-        </TiltCard>
-
+            <p
+              className="pt-4 font-mono text-[10px] text-ink-subtle leading-relaxed"
+              style={{ borderTop: '1px solid var(--border)' }}
+            >
+              SuperMemo-2 scheduling · Ratings below 3 schedule same-day reinforcement; higher scores expand ease intervals exponentially.
+            </p>
+          </TiltCard>
+        </BlurFade>
       </div>
-
     </div>
   );
 }

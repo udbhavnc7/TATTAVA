@@ -1,31 +1,58 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
-import { 
-  Layers, BookOpen, GraduationCap, Brain, HelpCircle, 
-  FileText, Activity, Compass, Settings, Sparkles, Globe,
-  Sun, Moon
+import { useState, useEffect, lazy, Suspense, useCallback } from 'react';
+import {
+  Layers, BookOpen, GraduationCap, Brain, HelpCircle,
+  FileText, Globe, Sun, Moon, Search, Menu, X, RotateCcw,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 
 import { Subject } from './types';
 import { initAuth, googleSignIn, logout, resolveRedirectSignIn } from './auth';
+import TattvaLogo from './components/ui/TattvaLogo';
+import BookSplash from './components/ui/BookSplash';
+import BackgroundPaths from './components/ui/BackgroundPaths';
+import CommandPalette, { type TabId } from './components/ui/CommandPalette';
 
-// Lazy-load heavy feature modules so each tab ships as its own chunk
 const CoverageTracker = lazy(() => import('./components/CoverageTracker'));
 const NotesEngine = lazy(() => import('./components/NotesEngine'));
 const PYQManager = lazy(() => import('./components/PYQManager'));
 const FlashcardsReview = lazy(() => import('./components/FlashcardsReview'));
 const DoubtSolver = lazy(() => import('./components/DoubtSolver'));
 const FormulaSheet = lazy(() => import('./components/FormulaSheet'));
-import WorkspaceHub from './components/WorkspaceHub';
-import ImmersiveBackground from './components/ImmersiveBackground';
+const WorkspaceHub = lazy(() => import('./components/WorkspaceHub'));
+
+interface NavItem {
+  id: TabId;
+  label: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const CORE_NAV: NavItem[] = [
+  { id: 'coverage', label: 'Syllabus Coverage', subtitle: 'Ingestion, taxonomy & calibrated completeness', icon: Layers },
+  { id: 'notes', label: 'Grounded Notes', subtitle: 'Citation-verified study notes & visual flows', icon: BookOpen },
+  { id: 'pyqs', label: 'PYQ Exam Paper', subtitle: 'Historical questions & exact-mark paper assembly', icon: GraduationCap },
+  { id: 'flashcards', label: 'Spaced Repetition', subtitle: 'SuperMemo-2 active recall studio', icon: Brain },
+  { id: 'doubt', label: 'Socratic Q&A', subtitle: 'Textbook-bounded dialogue with page references', icon: HelpCircle },
+  { id: 'formulas', label: 'Formula Sheet', subtitle: 'Extracted equations, models & algorithms', icon: FileText },
+];
+
+const INTEGRATION_NAV: NavItem[] = [
+  { id: 'workspace', label: 'Google Workspace', subtitle: 'Drive Picker & Classroom syllabus sync', icon: Globe },
+];
+
+const ALL_NAV = [...CORE_NAV, ...INTEGRATION_NAV];
 
 export default function App() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
-  const [activeTab, setActiveTab] = useState<'coverage' | 'notes' | 'pyqs' | 'flashcards' | 'doubt' | 'formulas' | 'workspace'>('coverage');
+  const [activeTab, setActiveTab] = useState<TabId>('coverage');
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Theme Management
+  const [showSplash, setShowSplash] = useState(true);
+  const [splashKey, setSplashKey] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     if (typeof window !== 'undefined') {
       return (localStorage.getItem('theme') as 'dark' | 'light') || 'dark';
@@ -42,21 +69,17 @@ export default function App() {
     localStorage.setItem('theme', theme);
   }, [theme]);
 
-  // Firebase Google Workspace Auth States
   const [user, setUser] = useState<any>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
 
   useEffect(() => {
     fetchSubjects();
 
-    // Process any pending Google redirect sign-in first, then register the
-    // auth listener. This ensures the workspace access token is captured
-    // before onAuthStateChanged fires.
     let active = true;
     let unsubscribeAuth: (() => void) | null = null;
 
     const registerAuthListener = () => {
-      if (unsubscribeAuth) return; // prevent double registration
+      if (unsubscribeAuth) return;
       unsubscribeAuth = initAuth(
         (currentUser, token) => {
           if (active) {
@@ -73,24 +96,36 @@ export default function App() {
       );
     };
 
-    // Resolve redirect result first (sets cachedAccessToken), THEN register listener
-    resolveRedirectSignIn().then((result) => {
-      if (!active) return;
-      if (result) {
-        setUser(result.user);
-        setAccessToken(result.accessToken);
-      }
-      // Token is now cached — safe to register the auth listener
-      registerAuthListener();
-    }).catch((err) => {
-      console.error('Failed to resolve redirect sign-in:', err);
-      if (active) registerAuthListener();
-    });
+    resolveRedirectSignIn()
+      .then((result) => {
+        if (!active) return;
+        if (result) {
+          setUser(result.user);
+          setAccessToken(result.accessToken);
+        }
+        registerAuthListener();
+      })
+      .catch((err) => {
+        console.error('Failed to resolve redirect sign-in:', err);
+        if (active) registerAuthListener();
+      });
 
     return () => {
       active = false;
       if (unsubscribeAuth) unsubscribeAuth();
     };
+  }, []);
+
+  // Global Cmd/Ctrl + K command palette shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const fetchSubjects = async () => {
@@ -109,9 +144,7 @@ export default function App() {
   const handleLogin = async () => {
     try {
       setAuthError(null);
-      console.log('[Auth] Initiating Google sign-in redirect...');
       await googleSignIn();
-      // signInWithRedirect returns immediately — the page will navigate away
     } catch (err: any) {
       console.error('[Auth] Login failed:', err);
       setUser(null);
@@ -119,11 +152,11 @@ export default function App() {
       const code = err?.code || err?.message || '';
       let msg = 'Google sign-in failed. Please try again.';
       if (code.includes('popup-closed') || code.includes('cancelled')) {
-        msg = 'Sign-in was cancelled. No problem — you can keep using Tattva without a Google account.';
+        msg = 'Sign-in cancelled. Local mode remains fully active.';
       } else if (code.includes('unauthorized-domain') || code.includes('400')) {
-        msg = 'This domain is not authorized in Firebase. Check the Auth authorized-domains list.';
+        msg = 'Domain not authorized in Firebase Auth settings.';
       } else if (code.includes('user-cancelled') || code.includes('admin-restricted')) {
-        msg = 'Google OAuth blocked sign-in (Testing mode restricts who may log in). Publish the OAuth app or add your account as a test user in Google Cloud Console.';
+        msg = 'Google OAuth blocked sign-in. Publish OAuth app or add test user.';
       }
       setAuthError(msg);
     }
@@ -134,261 +167,433 @@ export default function App() {
       await logout();
       setUser(null);
       setAccessToken(null);
-    } catch (err: any) {
-      console.error("Logout failed:", err);
+    } catch (err) {
+      console.error('Logout failed:', err);
     }
   };
 
-  // Anyone can use Tattva — no login wall. Google Workspace sync is optional.
-  // The immersive welcome/landing experience is reachable from the sidebar
-  // (Google Workspace tab) and via the "Link Google" widget below.
+  const handleReplaySplash = useCallback(() => {
+    setSplashKey((k) => k + 1);
+    setShowSplash(true);
+  }, []);
+
+  const handleSplashDone = useCallback(() => {
+    setShowSplash(false);
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const handleSelectTab = useCallback((tab: TabId) => {
+    setActiveTab(tab);
+    setMobileNavOpen(false);
+  }, []);
+
+  const currentNav = ALL_NAV.find((n) => n.id === activeTab) || CORE_NAV[0];
+
+  const renderNavButton = (item: NavItem) => {
+    const Icon = item.icon;
+    const isActive = activeTab === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => handleSelectTab(item.id)}
+        className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors cursor-pointer ${
+          isActive ? 'text-ink font-medium' : 'text-ink-muted hover:text-ink-secondary'
+        }`}
+      >
+        {isActive && (
+          <motion.span
+            layoutId="nav-active-pill"
+            transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+            className="absolute inset-0 rounded-xl"
+            style={{
+              backgroundColor: 'var(--surface-hover)',
+              border: '1px solid var(--border-strong)',
+            }}
+          />
+        )}
+        {isActive && (
+          <motion.span
+            layoutId="nav-active-bar"
+            transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+            className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full"
+            style={{ backgroundColor: 'var(--accent)' }}
+          />
+        )}
+        <Icon
+          className={`relative z-10 h-4 w-4 shrink-0 transition-colors ${
+            isActive ? 'text-accent' : 'text-ink-subtle group-hover:text-ink-muted'
+          }`}
+        />
+        <span className="relative z-10 truncate">{item.label}</span>
+      </button>
+    );
+  };
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col justify-between p-5">
+      <div className="space-y-8">
+        {/* Brand mark — click to replay opening book splash */}
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={handleReplaySplash}
+            className="group flex items-center gap-3 text-left cursor-pointer"
+            title="Replay opening book animation"
+          >
+            <span
+              className="flex h-9 w-9 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-105"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                border: '1px solid var(--accent-border)',
+                color: 'var(--accent)',
+              }}
+            >
+              <TattvaLogo size={24} />
+            </span>
+            <div className="leading-none">
+              <span className="block font-serif text-[21px] font-semibold tracking-[0.22em] text-ink">
+                TATTVA
+              </span>
+              <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.2em] text-ink-subtle">
+                Study Codex
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            className="rounded-lg p-1.5 text-ink-muted hover:text-ink lg:hidden"
+            aria-label="Close navigation"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Navigation groups */}
+        <nav className="space-y-6" aria-label="Workspace modules">
+          <div className="space-y-1">
+            <p className="px-3 pb-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+              Academic
+            </p>
+            {CORE_NAV.map(renderNavButton)}
+          </div>
+
+          <div className="space-y-1">
+            <p className="px-3 pb-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
+              Connect
+            </p>
+            {INTEGRATION_NAV.map(renderNavButton)}
+          </div>
+        </nav>
+      </div>
+
+      {/* Bottom utilities */}
+      <div className="space-y-3 pt-5" style={{ borderTop: '1px solid var(--border)' }}>
+        {/* Account card */}
+        {user ? (
+          <div className="folio-inset flex items-center gap-2.5 rounded-xl p-2.5">
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt="Account avatar"
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 rounded-full border border-border shrink-0 object-cover"
+              />
+            ) : (
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-mono font-medium text-accent">
+                {user.email?.charAt(0).toUpperCase() || 'U'}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-ink">
+                {user.displayName || user.email}
+              </p>
+              <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-ok">
+                Workspace Synced
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="folio-inset rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-ink">Local Mode</p>
+                <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-ink-subtle">
+                  No sign-in required
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogin}
+                className="folio-btn-ghost shrink-0 rounded-lg px-2.5 py-1 font-mono text-[10px] cursor-pointer"
+              >
+                Link
+              </button>
+            </div>
+            {authError && (
+              <p className="font-mono text-[10px] leading-snug text-warn">{authError}</p>
+            )}
+          </div>
+        )}
+
+        {/* Controls row */}
+        <div className="flex items-center justify-between gap-1.5">
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            className="folio-btn-ghost flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[10px] cursor-pointer"
+            title={theme === 'dark' ? 'Switch to Paper Light mode' : 'Switch to Obsidian Dark mode'}
+          >
+            {theme === 'dark' ? (
+              <>
+                <Sun className="h-3.5 w-3.5 text-accent" />
+                <span>Paper</span>
+              </>
+            ) : (
+              <>
+                <Moon className="h-3.5 w-3.5 text-accent" />
+                <span>Obsidian</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleReplaySplash}
+            className="folio-btn-ghost flex items-center justify-center rounded-lg p-1.5 cursor-pointer"
+            title="Replay opening book animation"
+            aria-label="Replay opening book animation"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between px-1 font-mono text-[9px] uppercase tracking-[0.16em] text-ink-subtle">
+          <span>Engine Ready</span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+            v3.0
+          </span>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
-    <div id="tattva-app" className="min-h-screen bg-slate-950 text-slate-100 font-sans flex flex-col md:flex-row">
-      
-      <ImmersiveBackground />
-      
-      {/* Floating 3D depth orbs */}
-      <div className="orb orb-cyan" style={{ width: 380, height: 380, top: '6%', left: '22%' }} />
-      <div className="orb orb-purple" style={{ width: 460, height: 460, bottom: '-8%', right: '12%' }} />
-      <div className="orb orb-cyan" style={{ width: 220, height: 220, top: '40%', right: '4%', opacity: 0.25 }} />
-      <div className="orb orb-purple" style={{ width: 260, height: 260, bottom: '15%', left: '2%' }} />
-      
-      {/* 1. SIDEBAR NAVIGATION */}
-      <aside className="w-full md:w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0">
-        <div className="p-6 space-y-6">
-          
-          {/* Brand Identity / Logo */}
-          <div className="flex items-center gap-4">
+    <MotionConfig reducedMotion="user">
+      {/* Cinematic Book-Opening Splash Screen */}
+      {showSplash && (
+        <BookSplash key={splashKey} onComplete={handleSplashDone} theme={theme} />
+      )}
+
+      <div id="tattva-app" className="atelier-backdrop relative min-h-screen flex text-ink">
+        {/* Kokonut UI serene flowing hairline background */}
+        <BackgroundPaths count={24} spread={0.85} angle={-8} speed={0.48} />
+
+        {/* Desktop Sidebar */}
+        <aside
+          className="no-print sticky top-0 z-20 hidden h-screen w-[248px] shrink-0 lg:block"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--surface) 84%, transparent)',
+            borderRight: '1px solid var(--border)',
+            backdropFilter: 'blur(14px)',
+            WebkitBackdropFilter: 'blur(14px)',
+          }}
+        >
+          {sidebarContent}
+        </aside>
+
+        {/* Mobile Drawer Sidebar */}
+        <AnimatePresence>
+          {mobileNavOpen && (
             <motion.div
-              className="w-12 h-12 [perspective:500px]"
-              whileHover={{ scale: 1.08 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 15 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="fixed inset-0 z-40 lg:hidden"
+              style={{ backgroundColor: 'rgba(6, 6, 8, 0.5)', backdropFilter: 'blur(4px)' }}
+              onClick={() => setMobileNavOpen(false)}
             >
-              <motion.div
-                className="w-12 h-12 bg-gradient-to-br from-[#00F0FF]/20 to-[#B53CFF]/40 rounded-xl flex items-center justify-center border border-[#00F0FF]/50 shadow-[0_0_15px_rgba(181,60,255,0.5)] animate-arcane-pulse relative overflow-hidden [transform-style:preserve-3d]"
-                whileHover={{ rotateY: 12, rotateX: -8, scale: 1.05 }}
-                transition={{ type: 'spring', stiffness: 260, damping: 16 }}
+              <motion.aside
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ type: 'spring', stiffness: 380, damping: 36 }}
+                onClick={(e) => e.stopPropagation()}
+                className="h-full w-[264px]"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  borderRight: '1px solid var(--border-strong)',
+                }}
               >
-                <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMTgiIGZpbGw9Im5vbmUiIHN0cm9rZT0icmdiYSgwLCAyNDAsIDI1NSwgMC4yKSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBhdGggZD0iTTIwIDJMMjAgMzgiIHN0cm9rZT0icmdiYSgxODEsIDYwLCAyNTUsIDAuMykiLz48cGF0aCBkPSJNMjAgMjBMMzYgMzYiIHN0cm9rZT0icmdiYSgyMTIsIDE3NSwgNTUsIDAuMykiLz48L3N2Zz4=')] opacity-50 bg-center bg-no-repeat" />
-                <span className="text-white font-serif font-bold text-2xl relative z-10 drop-shadow-[0_0_8px_rgba(255,255,255,0.8)] [transform:translateZ(20px)]">T</span>
-              </motion.div>
+                {sidebarContent}
+              </motion.aside>
             </motion.div>
-            <div className="space-y-0.5">
-              <h1 className="font-serif font-light text-2xl leading-none text-transparent bg-clip-text bg-gradient-to-r from-slate-100 to-[#D4AF37] tracking-[0.25em]">TATTVA</h1>
-              <p className="text-[10px] font-mono text-[#00F0FF] uppercase tracking-[0.25em] font-bold drop-shadow-[0_0_5px_rgba(0,240,255,0.5)]">Exam Engine</p>
-            </div>
-          </div>
- 
-          {/* Nav Links */}
-          <nav className="space-y-1">
-            <h2 className="text-[10px] font-mono text-slate-500 uppercase tracking-widest px-2.5 pb-2">Academic Core</h2>
-            {[
-              { id: 'coverage', label: 'Syllabus Coverage', icon: Layers },
-              { id: 'notes', label: 'Grounded Notes', icon: BookOpen },
-              { id: 'pyqs', label: 'PYQ Exam Paper', icon: GraduationCap },
-              { id: 'flashcards', label: 'Spaced Repetition', icon: Brain },
-              { id: 'doubt', label: 'Socratic Q&A', icon: HelpCircle },
-              { id: 'formulas', label: 'Formula Sheet', icon: FileText }
-            ].map(tab => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id as any)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold font-mono transition-all duration-300 relative overflow-hidden ${
-                    activeTab === tab.id 
-                      ? 'bg-slate-850/80 border border-accent-teal/50 text-white shadow-[0_0_15px_rgba(0,240,255,0.2),inset_0_0_10px_rgba(0,240,255,0.1)]' 
-                      : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-950/40 hover:border-slate-800/50'
-                  }`}
-                >
-                  {activeTab === tab.id && (
-                    <div className="absolute left-0 top-0 bottom-0 w-1 bg-accent-teal shadow-[0_0_10px_#00F0FF]" />
-                  )}
-                  <Icon className={`h-4 w-4 shrink-0 z-10 ${activeTab === tab.id ? 'text-accent-teal drop-shadow-[0_0_5px_#00F0FF]' : 'text-slate-500'}`} />
-                  <span className="z-10 tracking-wide">{tab.label}</span>
-                </button>
-              );
-            })}
-
-            <h2 className="text-[10px] font-mono text-slate-500 uppercase tracking-widest px-2.5 pt-4 pb-2">Integrations</h2>
-            {[
-              { id: 'workspace', label: 'Google Workspace', icon: Globe }
-            ].map(tab => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id as any)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold font-mono transition-all duration-300 relative overflow-hidden ${
-                    activeTab === tab.id 
-                      ? 'bg-slate-850/80 border border-gold/50 text-white shadow-[0_0_15px_rgba(212,175,55,0.2),inset_0_0_10px_rgba(212,175,55,0.1)]' 
-                      : 'text-gold border border-transparent hover:text-gold-dark hover:bg-slate-950/40 hover:border-slate-800/50'
-                  }`}
-                >
-                  {activeTab === tab.id && (
-                    <div className="absolute left-0 top-0 bottom-0 w-1 bg-gold shadow-[0_0_10px_#D4AF37]" />
-                  )}
-                  <Icon className={`h-4 w-4 shrink-0 z-10 ${activeTab === tab.id ? 'text-gold drop-shadow-[0_0_5px_#D4AF37]' : 'text-gold-dark'}`} />
-                  <span className="z-10 tracking-wide">{tab.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* User Identity profile & Instance State */}
-        <div className="p-5 border-t border-slate-800 space-y-4">
-          {user ? (
-            <div className="p-3 bg-slate-950/50 rounded-xl border border-slate-800/40 space-y-2">
-              <div className="flex items-center gap-2">
-                {user.photoURL ? (
-                  <img 
-                    src={user.photoURL} 
-                    alt="avatar" 
-                    referrerPolicy="no-referrer" 
-                    className="w-7 h-7 rounded-full border border-slate-700 shrink-0" 
-                  />
-                ) : (
-                  <div className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-xs font-mono font-bold text-slate-300 shrink-0 border border-slate-700">
-                    {user.email?.charAt(0).toUpperCase() || 'U'}
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-mono text-slate-500 uppercase">Workspace Connected</p>
-                  <p className="text-xs font-semibold text-slate-200 truncate">{user.displayName || user.email}</p>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="p-3 bg-slate-950/50 rounded-xl border border-slate-800/40 space-y-2">
-              <p className="text-[10px] font-mono text-slate-500 uppercase">Current User</p>
-              <div className="flex items-center justify-between gap-1">
-                <p className="text-xs font-medium text-slate-400 truncate max-w-[120px]">Local Mode</p>
-                <button 
-                  onClick={handleLogin}
-                  className="px-2 py-1 bg-accent-blue hover:bg-accent-blue/80 text-[9px] font-mono font-bold text-white rounded transition-colors"
-                >
-                  Link Google
-                </button>
-              </div>
-              {authError && (
-                <p className="text-[10px] leading-snug text-amber-300/90 font-mono pt-1">⚠ {authError}</p>
-              )}
-            </div>
           )}
-
-          {/* Theme Mode Toggle */}
-          <div className="pt-2 border-t border-slate-800/40 flex items-center justify-between">
-            <span className="text-[10px] font-mono text-slate-500 uppercase tracking-wider">Appearance</span>
-            <button
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-950 hover:bg-slate-850 text-[10px] font-mono font-bold text-slate-300 hover:text-white rounded-lg border border-slate-800 transition-all active:scale-95 shadow-sm"
-              title="Toggle between Sophisticated Dark and Classic Light modes"
-            >
-              {theme === 'dark' ? (
-                <>
-                  <Sun className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Classic Light</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="h-3.5 w-3.5 text-indigo-400" />
-                  <span>Sophisticated Dark</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 px-1 pt-1">
-            <span>Calibrated Engine</span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)] animate-pulse" />
-              v3.0.0
-            </span>
-          </div>
-        </div>
-      </aside>
-
-      {/* 2. MAIN APPLICATION WORKSPACE */}
-      <main className="flex-1 p-6 md:p-8 space-y-6 overflow-x-hidden">
-        
-        {/* Dynamic Section Contents based on activeTab with smooth Framer Motion transition */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 16, rotateX: 4, scale: 0.99 }}
-            animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -16, rotateX: -4, scale: 0.99 }}
-            transition={{ duration: 0.28, ease: "easeOut" }}
-            className="w-full [perspective:1200px] [transform-style:preserve-3d]"
-          >
-            <Suspense fallback={
-              <div className="flex flex-col items-center justify-center py-24 space-y-4">
-                <div className="w-9 h-9 border-2 border-accent-blue/30 border-t-accent-blue rounded-full animate-spin" />
-                <p className="text-xs font-mono text-slate-500 tracking-wide">Loading module...</p>
-              </div>
-            }>
-            {activeTab === 'coverage' && (
-              <CoverageTracker 
-                subjects={subjects}
-                selectedSubject={selectedSubject}
-                onSelectSubject={setSelectedSubject}
-                onRefreshSubjects={fetchSubjects}
-              />
-            )}
-
-            {activeTab === 'notes' && (
-              <NotesEngine 
-                subjects={subjects}
-                selectedSubject={selectedSubject}
-              />
-            )}
-
-            {activeTab === 'pyqs' && (
-              <PYQManager 
-                subjects={subjects}
-                selectedSubject={selectedSubject}
-              />
-            )}
-
-            {activeTab === 'flashcards' && (
-              <FlashcardsReview 
-                subjects={subjects}
-                selectedSubject={selectedSubject}
-              />
-            )}
-
-            {activeTab === 'doubt' && (
-              <DoubtSolver 
-                subjects={subjects}
-                selectedSubject={selectedSubject}
-              />
-            )}
-
-            {activeTab === 'formulas' && (
-              <FormulaSheet 
-                subjects={subjects}
-                selectedSubject={selectedSubject}
-              />
-            )}
-
-            {activeTab === 'workspace' && (
-              <WorkspaceHub 
-                subjects={subjects}
-                selectedSubject={selectedSubject}
-                user={user}
-                accessToken={accessToken}
-                onLogin={handleLogin}
-                onLogout={handleLogout}
-                onRefreshSubjects={fetchSubjects}
-              />
-            )}
-            </Suspense>
-          </motion.div>
         </AnimatePresence>
-      </main>
 
-    </div>
+        {/* Main Workspace Column */}
+        <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+          {/* Minimal Sticky Header */}
+          <header
+            className="no-print sticky top-0 z-20 flex h-16 items-center justify-between gap-4 px-5 md:px-8"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--bg) 78%, transparent)',
+              borderBottom: '1px solid var(--border)',
+              backdropFilter: 'blur(14px)',
+              WebkitBackdropFilter: 'blur(14px)',
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                className="folio-btn-ghost rounded-lg p-2 lg:hidden cursor-pointer"
+                aria-label="Open navigation"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="truncate font-display text-[24px] leading-none text-ink tracking-tight">
+                    {currentNav.label}
+                  </h1>
+                  {selectedSubject && (
+                    <span className="hidden sm:inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-accent border border-accent-border bg-accent-soft">
+                      {selectedSubject.code}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 hidden truncate text-xs text-ink-muted sm:block">
+                  {currentNav.subtitle}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              {/* Quick subject label when on secondary tabs */}
+              {selectedSubject && activeTab !== 'coverage' && activeTab !== 'pyqs' && subjects.length > 0 && (
+                <select
+                  aria-label="Active subject"
+                  value={selectedSubject.id}
+                  onChange={(e) => {
+                    const found = subjects.find((s) => s.id === e.target.value);
+                    if (found) setSelectedSubject(found);
+                  }}
+                  className="folio-input tattava-select hidden md:block max-w-[200px] rounded-lg py-1.5 pl-3 font-mono text-[11px] cursor-pointer"
+                >
+                  {subjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.code} — {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {/* Command Palette trigger */}
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="folio-btn-ghost flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-xs text-ink-muted cursor-pointer"
+                aria-label="Open command palette"
+              >
+                <Search className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Search</span>
+                <kbd className="hidden sm:inline rounded px-1.5 py-0.5 font-mono text-[9px] text-ink-subtle border border-border">
+                  ⌘K
+                </kbd>
+              </button>
+            </div>
+          </header>
+
+          {/* Main Content Area */}
+          <main className="mx-auto w-full max-w-[1440px] flex-1 px-5 py-6 md:px-8 md:py-8">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="w-full"
+              >
+                <Suspense
+                  fallback={
+                    <div className="flex flex-col items-center justify-center py-28 gap-3">
+                      <div className="h-6 w-6 rounded-full border border-border border-t-accent animate-spin" />
+                      <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-muted">
+                        Loading folio…
+                      </p>
+                    </div>
+                  }
+                >
+                  {activeTab === 'coverage' && (
+                    <CoverageTracker
+                      subjects={subjects}
+                      selectedSubject={selectedSubject}
+                      onSelectSubject={setSelectedSubject}
+                      onRefreshSubjects={fetchSubjects}
+                      accessToken={accessToken}
+                    />
+                  )}
+
+                  {activeTab === 'notes' && (
+                    <NotesEngine subjects={subjects} selectedSubject={selectedSubject} />
+                  )}
+
+                  {activeTab === 'pyqs' && (
+                    <PYQManager subjects={subjects} selectedSubject={selectedSubject} />
+                  )}
+
+                  {activeTab === 'flashcards' && (
+                    <FlashcardsReview subjects={subjects} selectedSubject={selectedSubject} />
+                  )}
+
+                  {activeTab === 'doubt' && (
+                    <DoubtSolver subjects={subjects} selectedSubject={selectedSubject} />
+                  )}
+
+                  {activeTab === 'formulas' && (
+                    <FormulaSheet subjects={subjects} selectedSubject={selectedSubject} />
+                  )}
+
+                  {activeTab === 'workspace' && (
+                    <WorkspaceHub
+                      subjects={subjects}
+                      selectedSubject={selectedSubject}
+                      user={user}
+                      accessToken={accessToken}
+                      onLogin={handleLogin}
+                      onLogout={handleLogout}
+                      onRefreshSubjects={fetchSubjects}
+                    />
+                  )}
+                </Suspense>
+              </motion.div>
+            </AnimatePresence>
+          </main>
+        </div>
+      </div>
+
+      {/* Cmd+K Command Palette */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        subjects={subjects}
+        selectedSubject={selectedSubject}
+        onSelectSubject={setSelectedSubject}
+        onSelectTab={handleSelectTab}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        onReplaySplash={handleReplaySplash}
+      />
+    </MotionConfig>
   );
 }
