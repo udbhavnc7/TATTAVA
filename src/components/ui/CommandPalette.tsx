@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Search, Layers, BookOpen, GraduationCap, Brain, HelpCircle,
-  FileText, Globe, Sun, Moon, BookMarked, CornerDownLeft,
+  FileText, Globe, Palette, BookMarked, CornerDownLeft,
 } from 'lucide-react';
 import type { Subject } from '../../types';
+import { THEMES, type ThemeId } from '../../themes';
 
 export type TabId = 'coverage' | 'notes' | 'pyqs' | 'flashcards' | 'doubt' | 'formulas' | 'workspace';
 
@@ -15,14 +16,14 @@ interface CommandPaletteProps {
   selectedSubject: Subject | null;
   onSelectSubject: (s: Subject) => void;
   onSelectTab: (tab: TabId) => void;
-  theme: 'dark' | 'light';
-  onToggleTheme: () => void;
+  theme: ThemeId;
+  onSelectTheme: (id: ThemeId) => void;
   onReplaySplash: () => void;
 }
 
 interface PaletteItem {
   id: string;
-  group: 'Navigation' | 'Courses' | 'Actions';
+  group: 'Chapters' | 'Courses' | 'Themes' | 'Actions';
   label: string;
   hint?: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -37,7 +38,7 @@ export function CommandPalette({
   onSelectSubject,
   onSelectTab,
   theme,
-  onToggleTheme,
+  onSelectTheme,
   onReplaySplash,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
@@ -46,13 +47,13 @@ export function CommandPalette({
 
   const items = useMemo<PaletteItem[]>(() => {
     const nav: PaletteItem[] = [
-      { id: 'tab-coverage', group: 'Navigation', label: 'Syllabus Coverage', hint: 'Progress & upload', icon: Layers, onRun: () => onSelectTab('coverage') },
-      { id: 'tab-notes', group: 'Navigation', label: 'Grounded Notes', hint: 'RAG study reader', icon: BookOpen, onRun: () => onSelectTab('notes') },
-      { id: 'tab-pyqs', group: 'Navigation', label: 'PYQ Exam Paper', hint: 'Assembler & archive', icon: GraduationCap, onRun: () => onSelectTab('pyqs') },
-      { id: 'tab-flashcards', group: 'Navigation', label: 'Spaced Repetition', hint: 'SM-2 deck review', icon: Brain, onRun: () => onSelectTab('flashcards') },
-      { id: 'tab-doubt', group: 'Navigation', label: 'Socratic Q&A', hint: 'Cited doubt solver', icon: HelpCircle, onRun: () => onSelectTab('doubt') },
-      { id: 'tab-formulas', group: 'Navigation', label: 'Formula Sheet', hint: 'Equations table', icon: FileText, onRun: () => onSelectTab('formulas') },
-      { id: 'tab-workspace', group: 'Navigation', label: 'Google Workspace', hint: 'Drive & Classroom', icon: Globe, onRun: () => onSelectTab('workspace') },
+      { id: 'tab-coverage', group: 'Chapters', label: 'Syllabus Coverage', hint: 'Ch. 01', icon: Layers, onRun: () => onSelectTab('coverage') },
+      { id: 'tab-notes', group: 'Chapters', label: 'Grounded Notes', hint: 'Ch. 02', icon: BookOpen, onRun: () => onSelectTab('notes') },
+      { id: 'tab-pyqs', group: 'Chapters', label: 'PYQ Exam Paper', hint: 'Ch. 03', icon: GraduationCap, onRun: () => onSelectTab('pyqs') },
+      { id: 'tab-flashcards', group: 'Chapters', label: 'Spaced Repetition', hint: 'Ch. 04', icon: Brain, onRun: () => onSelectTab('flashcards') },
+      { id: 'tab-doubt', group: 'Chapters', label: 'Socratic Q&A', hint: 'Ch. 05', icon: HelpCircle, onRun: () => onSelectTab('doubt') },
+      { id: 'tab-formulas', group: 'Chapters', label: 'Formula Sheet', hint: 'Ch. 06', icon: FileText, onRun: () => onSelectTab('formulas') },
+      { id: 'tab-workspace', group: 'Chapters', label: 'Google Workspace', hint: 'Ch. 07', icon: Globe, onRun: () => onSelectTab('workspace') },
     ];
 
     const courses: PaletteItem[] = subjects.map((s) => ({
@@ -64,27 +65,28 @@ export function CommandPalette({
       onRun: () => onSelectSubject(s),
     }));
 
+    const themes: PaletteItem[] = THEMES.map((t) => ({
+      id: `theme-${t.id}`,
+      group: 'Themes',
+      label: `${t.name} theme`,
+      hint: theme === t.id ? 'Active' : t.tagline,
+      icon: Palette,
+      onRun: () => onSelectTheme(t.id),
+    }));
+
     const actions: PaletteItem[] = [
-      {
-        id: 'act-theme',
-        group: 'Actions',
-        label: theme === 'dark' ? 'Switch to Paper Light theme' : 'Switch to Obsidian Dark theme',
-        hint: 'Appearance',
-        icon: theme === 'dark' ? Sun : Moon,
-        onRun: onToggleTheme,
-      },
       {
         id: 'act-splash',
         group: 'Actions',
-        label: 'Replay opening book sequence',
+        label: 'Replay opening book animation',
         hint: 'Intro',
         icon: BookOpen,
         onRun: onReplaySplash,
       },
     ];
 
-    return [...nav, ...courses, ...actions];
-  }, [subjects, selectedSubject, theme, onSelectSubject, onSelectTab, onToggleTheme, onReplaySplash]);
+    return [...nav, ...courses, ...themes, ...actions];
+  }, [subjects, selectedSubject, theme, onSelectSubject, onSelectTab, onSelectTheme, onReplaySplash]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -130,7 +132,7 @@ export function CommandPalette({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, filtered, activeIndex, onClose]);
 
-  const groups: Array<PaletteItem['group']> = ['Navigation', 'Courses', 'Actions'];
+  const groups: Array<PaletteItem['group']> = ['Chapters', 'Courses', 'Themes', 'Actions'];
 
   return (
     <AnimatePresence>
@@ -143,8 +145,8 @@ export function CommandPalette({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]"
-          style={{ backgroundColor: 'rgba(6, 6, 8, 0.56)', backdropFilter: 'blur(6px)' }}
+          className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[12vh]"
+          style={{ backgroundColor: 'rgba(6, 6, 8, 0.56)', backdropFilter: 'blur(8px)' }}
           onClick={onClose}
         >
           <motion.div
@@ -155,7 +157,7 @@ export function CommandPalette({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-lg overflow-hidden rounded-2xl"
             style={{
-              backgroundColor: 'var(--surface)',
+              backgroundColor: 'var(--surface-elevated)',
               border: '1px solid var(--border-strong)',
               boxShadow: 'var(--shadow-pop)',
             }}
@@ -170,7 +172,7 @@ export function CommandPalette({
                   setQuery(e.target.value);
                   setActiveIndex(0);
                 }}
-                placeholder="Jump to module, course, or action..."
+                placeholder="Jump to chapter, course, theme, or action…"
                 className="w-full bg-transparent text-sm text-ink placeholder:text-ink-subtle focus:outline-none"
               />
               <kbd className="rounded px-1.5 py-0.5 font-mono text-[10px] text-ink-muted border border-border">
@@ -178,7 +180,7 @@ export function CommandPalette({
               </kbd>
             </div>
 
-            <div className="max-h-[52vh] overflow-y-auto p-2">
+            <div className="max-h-[56vh] overflow-y-auto p-2">
               {filtered.length === 0 ? (
                 <p className="py-10 text-center text-xs text-ink-muted font-mono">No matching commands.</p>
               ) : (
@@ -210,9 +212,7 @@ export function CommandPalette({
                             }}
                           >
                             <span className="flex items-center gap-2.5 min-w-0">
-                              <Icon
-                                className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-ink-muted'}`}
-                              />
+                              <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-ink-muted'}`} />
                               <span className="truncate font-medium">{item.label}</span>
                             </span>
                             <span className="flex items-center gap-1.5 shrink-0 font-mono text-[10px] text-ink-muted">

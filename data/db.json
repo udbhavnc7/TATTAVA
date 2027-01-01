@@ -34341,10 +34341,10 @@
       "topic_id": "top-cn-routing",
       "question": "What algorithm is used in Link State Routing to calculate the shortest path?",
       "answer": "Dijkstra's Algorithm, which creates a shortest path tree by scanning global topological data flooded via Link State Packets.",
-      "ease_factor": 2.04,
-      "next_review_at": "2026-08-06T14:47:33.253Z",
+      "ease_factor": 1.9000000000000001,
+      "next_review_at": "2027-01-02T08:24:31.676Z",
       "interval_days": 1,
-      "repetitions": 0
+      "repetitions": 1
     },
     {
       "id": "fc-2",

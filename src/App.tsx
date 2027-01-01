@@ -1,16 +1,20 @@
-import { useState, useEffect, lazy, Suspense, useCallback } from 'react';
+import { useState, useEffect, lazy, Suspense, useCallback, useRef } from 'react';
 import {
   Layers, BookOpen, GraduationCap, Brain, HelpCircle,
-  FileText, Globe, Sun, Moon, Search, Menu, X, RotateCcw,
+  FileText, Globe, Search, Palette, ChevronDown,
 } from 'lucide-react';
-import { motion, AnimatePresence, MotionConfig } from 'motion/react';
+import { motion, MotionConfig } from 'motion/react';
 
 import { Subject } from './types';
 import { initAuth, googleSignIn, logout, resolveRedirectSignIn } from './auth';
+import { THEMES, isLightTheme, resolveInitialTheme, type ThemeId } from './themes';
 import TattvaLogo from './components/ui/TattvaLogo';
 import BookSplash from './components/ui/BookSplash';
 import BackgroundPaths from './components/ui/BackgroundPaths';
 import CommandPalette, { type TabId } from './components/ui/CommandPalette';
+import CodexMenu, { type ChapterItem } from './components/ui/CodexMenu';
+import ThemePicker from './components/ui/ThemePicker';
+import PageTurnTransition from './components/ui/PageTurnTransition';
 
 const CoverageTracker = lazy(() => import('./components/CoverageTracker'));
 const NotesEngine = lazy(() => import('./components/NotesEngine'));
@@ -20,27 +24,15 @@ const DoubtSolver = lazy(() => import('./components/DoubtSolver'));
 const FormulaSheet = lazy(() => import('./components/FormulaSheet'));
 const WorkspaceHub = lazy(() => import('./components/WorkspaceHub'));
 
-interface NavItem {
-  id: TabId;
-  label: string;
-  subtitle: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
-
-const CORE_NAV: NavItem[] = [
-  { id: 'coverage', label: 'Syllabus Coverage', subtitle: 'Ingestion, taxonomy & calibrated completeness', icon: Layers },
-  { id: 'notes', label: 'Grounded Notes', subtitle: 'Citation-verified study notes & visual flows', icon: BookOpen },
-  { id: 'pyqs', label: 'PYQ Exam Paper', subtitle: 'Historical questions & exact-mark paper assembly', icon: GraduationCap },
-  { id: 'flashcards', label: 'Spaced Repetition', subtitle: 'SuperMemo-2 active recall studio', icon: Brain },
-  { id: 'doubt', label: 'Socratic Q&A', subtitle: 'Textbook-bounded dialogue with page references', icon: HelpCircle },
-  { id: 'formulas', label: 'Formula Sheet', subtitle: 'Extracted equations, models & algorithms', icon: FileText },
+const CHAPTERS: ChapterItem[] = [
+  { id: 'coverage', chapter: '01', label: 'Syllabus Coverage', description: 'Upload PDFs, see readiness & start your study path', icon: Layers },
+  { id: 'notes', chapter: '02', label: 'Grounded Notes', description: 'Distraction-free cited reading room with diagrams', icon: BookOpen },
+  { id: 'pyqs', chapter: '03', label: 'PYQ Exam Paper', description: 'Build exact-mark mock papers from past exams', icon: GraduationCap },
+  { id: 'flashcards', chapter: '04', label: 'Spaced Repetition', description: 'Focused 3D flip deck with SM-2 scheduling', icon: Brain },
+  { id: 'doubt', chapter: '05', label: 'Socratic Q&A', description: 'Ask doubts answered solely from your textbooks', icon: HelpCircle },
+  { id: 'formulas', chapter: '06', label: 'Formula Sheet', description: 'Clean equations and models extracted automatically', icon: FileText },
+  { id: 'workspace', chapter: '07', label: 'Google Workspace', description: 'Optional Drive Picker & Classroom sync hub', icon: Globe },
 ];
-
-const INTEGRATION_NAV: NavItem[] = [
-  { id: 'workspace', label: 'Google Workspace', subtitle: 'Drive Picker & Classroom syllabus sync', icon: Globe },
-];
-
-const ALL_NAV = [...CORE_NAV, ...INTEGRATION_NAV];
 
 export default function App() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -50,23 +42,30 @@ export default function App() {
 
   const [showSplash, setShowSplash] = useState(true);
   const [splashKey, setSplashKey] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [themePickerOpen, setThemePickerOpen] = useState(false);
 
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    if (typeof window !== 'undefined') {
-      return (localStorage.getItem('theme') as 'dark' | 'light') || 'dark';
-    }
-    return 'dark';
-  });
+  // Page-turn transition state
+  const [turning, setTurning] = useState(false);
+  const [turnKey, setTurnKey] = useState(0);
+  const [turnDir, setTurnDir] = useState<1 | -1>(1);
+  const [turnTarget, setTurnTarget] = useState<ChapterItem>(CHAPTERS[0]);
+  const turnTimerRef = useRef<number | undefined>(undefined);
+  const turnEndRef = useRef<number | undefined>(undefined);
+
+  const [theme, setTheme] = useState<ThemeId>(() => resolveInitialTheme());
 
   useEffect(() => {
-    if (theme === 'light') {
-      document.documentElement.classList.add('light');
+    const root = document.documentElement;
+    root.setAttribute('data-theme', theme);
+    if (isLightTheme(theme)) {
+      root.classList.add('light');
     } else {
-      document.documentElement.classList.remove('light');
+      root.classList.remove('light');
     }
-    localStorage.setItem('theme', theme);
+    localStorage.setItem('tattva-theme', theme);
+    localStorage.setItem('theme', isLightTheme(theme) ? 'light' : 'dark');
   }, [theme]);
 
   const [user, setUser] = useState<any>(null);
@@ -113,10 +112,11 @@ export default function App() {
     return () => {
       active = false;
       if (unsubscribeAuth) unsubscribeAuth();
+      window.clearTimeout(turnTimerRef.current);
+      window.clearTimeout(turnEndRef.current);
     };
   }, []);
 
-  // Global Cmd/Ctrl + K command palette shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -152,11 +152,11 @@ export default function App() {
       const code = err?.code || err?.message || '';
       let msg = 'Google sign-in failed. Please try again.';
       if (code.includes('popup-closed') || code.includes('cancelled')) {
-        msg = 'Sign-in cancelled. Local mode remains fully active.';
+        msg = 'Sign-in cancelled. Local mode remains active.';
       } else if (code.includes('unauthorized-domain') || code.includes('400')) {
         msg = 'Domain not authorized in Firebase Auth settings.';
       } else if (code.includes('user-cancelled') || code.includes('admin-restricted')) {
-        msg = 'Google OAuth blocked sign-in. Publish OAuth app or add test user.';
+        msg = 'Google OAuth blocked sign-in.';
       }
       setAuthError(msg);
     }
@@ -172,6 +172,42 @@ export default function App() {
     }
   };
 
+  // Signature Book Page-Turn navigation between chapters
+  const navigateTo = useCallback(
+    (nextTab: TabId) => {
+      if (nextTab === activeTab) return;
+      const fromIdx = CHAPTERS.findIndex((c) => c.id === activeTab);
+      const toIdx = CHAPTERS.findIndex((c) => c.id === nextTab);
+      const nextChapter = CHAPTERS[toIdx] || CHAPTERS[0];
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      window.clearTimeout(turnTimerRef.current);
+      window.clearTimeout(turnEndRef.current);
+
+      if (reduced) {
+        setActiveTab(nextTab);
+        window.scrollTo({ top: 0 });
+        return;
+      }
+
+      setTurnDir(toIdx >= fromIdx ? 1 : -1);
+      setTurnTarget(nextChapter);
+      setTurnKey((k) => k + 1);
+      setTurning(true);
+
+      // Swap the underlying page exactly while the turning leaf covers the viewport
+      turnTimerRef.current = window.setTimeout(() => {
+        setActiveTab(nextTab);
+        window.scrollTo({ top: 0 });
+      }, 220);
+
+      turnEndRef.current = window.setTimeout(() => {
+        setTurning(false);
+      }, 610);
+    },
+    [activeTab]
+  );
+
   const handleReplaySplash = useCallback(() => {
     setSplashKey((k) => k + 1);
     setShowSplash(true);
@@ -181,305 +217,73 @@ export default function App() {
     setShowSplash(false);
   }, []);
 
-  const handleToggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }, []);
-
-  const handleSelectTab = useCallback((tab: TabId) => {
-    setActiveTab(tab);
-    setMobileNavOpen(false);
-  }, []);
-
-  const currentNav = ALL_NAV.find((n) => n.id === activeTab) || CORE_NAV[0];
-
-  const renderNavButton = (item: NavItem) => {
-    const Icon = item.icon;
-    const isActive = activeTab === item.id;
-    return (
-      <button
-        key={item.id}
-        type="button"
-        onClick={() => handleSelectTab(item.id)}
-        className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors cursor-pointer ${
-          isActive ? 'text-ink font-medium' : 'text-ink-muted hover:text-ink-secondary'
-        }`}
-      >
-        {isActive && (
-          <motion.span
-            layoutId="nav-active-pill"
-            transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-            className="absolute inset-0 rounded-xl"
-            style={{
-              backgroundColor: 'var(--surface-hover)',
-              border: '1px solid var(--border-strong)',
-            }}
-          />
-        )}
-        {isActive && (
-          <motion.span
-            layoutId="nav-active-bar"
-            transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-            className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full"
-            style={{ backgroundColor: 'var(--accent)' }}
-          />
-        )}
-        <Icon
-          className={`relative z-10 h-4 w-4 shrink-0 transition-colors ${
-            isActive ? 'text-accent' : 'text-ink-subtle group-hover:text-ink-muted'
-          }`}
-        />
-        <span className="relative z-10 truncate">{item.label}</span>
-      </button>
-    );
-  };
-
-  const sidebarContent = (
-    <div className="flex h-full flex-col justify-between p-5">
-      <div className="space-y-8">
-        {/* Brand mark — click to replay opening book splash */}
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={handleReplaySplash}
-            className="group flex items-center gap-3 text-left cursor-pointer"
-            title="Replay opening book animation"
-          >
-            <span
-              className="flex h-9 w-9 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-105"
-              style={{
-                backgroundColor: 'var(--accent-soft)',
-                border: '1px solid var(--accent-border)',
-                color: 'var(--accent)',
-              }}
-            >
-              <TattvaLogo size={24} />
-            </span>
-            <div className="leading-none">
-              <span className="block font-serif text-[21px] font-semibold tracking-[0.22em] text-ink">
-                TATTVA
-              </span>
-              <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.2em] text-ink-subtle">
-                Study Codex
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(false)}
-            className="rounded-lg p-1.5 text-ink-muted hover:text-ink lg:hidden"
-            aria-label="Close navigation"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Navigation groups */}
-        <nav className="space-y-6" aria-label="Workspace modules">
-          <div className="space-y-1">
-            <p className="px-3 pb-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
-              Academic
-            </p>
-            {CORE_NAV.map(renderNavButton)}
-          </div>
-
-          <div className="space-y-1">
-            <p className="px-3 pb-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">
-              Connect
-            </p>
-            {INTEGRATION_NAV.map(renderNavButton)}
-          </div>
-        </nav>
-      </div>
-
-      {/* Bottom utilities */}
-      <div className="space-y-3 pt-5" style={{ borderTop: '1px solid var(--border)' }}>
-        {/* Account card */}
-        {user ? (
-          <div className="folio-inset flex items-center gap-2.5 rounded-xl p-2.5">
-            {user.photoURL ? (
-              <img
-                src={user.photoURL}
-                alt="Account avatar"
-                referrerPolicy="no-referrer"
-                className="h-7 w-7 rounded-full border border-border shrink-0 object-cover"
-              />
-            ) : (
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-mono font-medium text-accent">
-                {user.email?.charAt(0).toUpperCase() || 'U'}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-medium text-ink">
-                {user.displayName || user.email}
-              </p>
-              <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-ok">
-                Workspace Synced
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="folio-inset rounded-xl p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-ink">Local Mode</p>
-                <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-ink-subtle">
-                  No sign-in required
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleLogin}
-                className="folio-btn-ghost shrink-0 rounded-lg px-2.5 py-1 font-mono text-[10px] cursor-pointer"
-              >
-                Link
-              </button>
-            </div>
-            {authError && (
-              <p className="font-mono text-[10px] leading-snug text-warn">{authError}</p>
-            )}
-          </div>
-        )}
-
-        {/* Controls row */}
-        <div className="flex items-center justify-between gap-1.5">
-          <button
-            type="button"
-            onClick={handleToggleTheme}
-            className="folio-btn-ghost flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[10px] cursor-pointer"
-            title={theme === 'dark' ? 'Switch to Paper Light mode' : 'Switch to Obsidian Dark mode'}
-          >
-            {theme === 'dark' ? (
-              <>
-                <Sun className="h-3.5 w-3.5 text-accent" />
-                <span>Paper</span>
-              </>
-            ) : (
-              <>
-                <Moon className="h-3.5 w-3.5 text-accent" />
-                <span>Obsidian</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleReplaySplash}
-            className="folio-btn-ghost flex items-center justify-center rounded-lg p-1.5 cursor-pointer"
-            title="Replay opening book animation"
-            aria-label="Replay opening book animation"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between px-1 font-mono text-[9px] uppercase tracking-[0.16em] text-ink-subtle">
-          <span>Engine Ready</span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-            v3.0
-          </span>
-        </div>
-      </div>
-    </div>
-  );
+  const currentChapter = CHAPTERS.find((c) => c.id === activeTab) || CHAPTERS[0];
+  const currentThemeMeta = THEMES.find((t) => t.id === theme) || THEMES[0];
 
   return (
     <MotionConfig reducedMotion="user">
-      {/* Cinematic Book-Opening Splash Screen */}
+      {/* Opening 3D Hardcover Book Splash Screen */}
       {showSplash && (
-        <BookSplash key={splashKey} onComplete={handleSplashDone} theme={theme} />
+        <BookSplash
+          key={splashKey}
+          onComplete={handleSplashDone}
+          theme={isLightTheme(theme) ? 'light' : 'dark'}
+        />
       )}
 
-      <div id="tattva-app" className="atelier-backdrop relative min-h-screen flex text-ink">
-        {/* Kokonut UI serene flowing hairline background */}
-        <BackgroundPaths count={24} spread={0.85} angle={-8} speed={0.48} />
+      {/* Signature 3D Book Page-Turn Transition Overlay */}
+      <PageTurnTransition
+        transitionKey={turnKey}
+        direction={turnDir}
+        chapterLabel={turnTarget.label}
+        chapterNumber={turnTarget.chapter}
+        active={turning}
+      />
 
-        {/* Desktop Sidebar */}
-        <aside
-          className="no-print sticky top-0 z-20 hidden h-screen w-[248px] shrink-0 lg:block"
+      {/* Full-Canvas Codex Chapter Menu (opened by pressing the center TATTVA Logo) */}
+      <CodexMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        chapters={CHAPTERS}
+        activeTab={activeTab}
+        onSelectTab={navigateTo}
+        theme={theme}
+        onSelectTheme={setTheme}
+        onOpenSearch={() => setPaletteOpen(true)}
+        onReplaySplash={handleReplaySplash}
+      />
+
+      <div id="tattva-app" className="atelier-backdrop relative min-h-screen flex flex-col text-ink">
+        <BackgroundPaths count={22} spread={0.85} angle={-7} speed={0.42} />
+
+        {/* ─── CENTERED-LOGO TOP HEADER (NO SIDEBAR!) ─── */}
+        <header
+          className="no-print sticky top-0 z-30 w-full px-4 sm:px-7 py-3"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--surface) 84%, transparent)',
-            borderRight: '1px solid var(--border)',
-            backdropFilter: 'blur(14px)',
-            WebkitBackdropFilter: 'blur(14px)',
+            backgroundColor: 'color-mix(in srgb, var(--bg) 82%, transparent)',
+            borderBottom: '1px solid var(--border)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
           }}
         >
-          {sidebarContent}
-        </aside>
-
-        {/* Mobile Drawer Sidebar */}
-        <AnimatePresence>
-          {mobileNavOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="fixed inset-0 z-40 lg:hidden"
-              style={{ backgroundColor: 'rgba(6, 6, 8, 0.5)', backdropFilter: 'blur(4px)' }}
-              onClick={() => setMobileNavOpen(false)}
-            >
-              <motion.aside
-                initial={{ x: '-100%' }}
-                animate={{ x: 0 }}
-                exit={{ x: '-100%' }}
-                transition={{ type: 'spring', stiffness: 380, damping: 36 }}
-                onClick={(e) => e.stopPropagation()}
-                className="h-full w-[264px]"
-                style={{
-                  backgroundColor: 'var(--surface)',
-                  borderRight: '1px solid var(--border-strong)',
-                }}
-              >
-                {sidebarContent}
-              </motion.aside>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Main Workspace Column */}
-        <div className="relative z-10 flex min-w-0 flex-1 flex-col">
-          {/* Minimal Sticky Header */}
-          <header
-            className="no-print sticky top-0 z-20 flex h-16 items-center justify-between gap-4 px-5 md:px-8"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--bg) 78%, transparent)',
-              borderBottom: '1px solid var(--border)',
-              backdropFilter: 'blur(14px)',
-              WebkitBackdropFilter: 'blur(14px)',
-            }}
-          >
-            <div className="flex min-w-0 items-center gap-3">
+          <div className="mx-auto max-w-[1320px] grid grid-cols-3 items-center gap-3">
+            {/* LEFT: Current Chapter indicator + Subject Switcher */}
+            <div className="flex items-center gap-2.5 min-w-0 justify-self-start">
               <button
                 type="button"
-                onClick={() => setMobileNavOpen(true)}
-                className="folio-btn-ghost rounded-lg p-2 lg:hidden cursor-pointer"
-                aria-label="Open navigation"
+                onClick={() => setMenuOpen(true)}
+                className="hidden md:flex items-center gap-2 rounded-full px-3 py-1.5 text-left transition-colors hover:bg-[var(--surface-hover)] cursor-pointer"
+                title="Open chapter menu"
               >
-                <Menu className="h-4 w-4" />
+                <span className="font-mono text-[11px] font-medium text-accent">
+                  {currentChapter.chapter}
+                </span>
+                <span className="text-xs font-medium text-ink truncate max-w-[150px]">
+                  {currentChapter.label}
+                </span>
               </button>
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="truncate font-display text-[24px] leading-none text-ink tracking-tight">
-                    {currentNav.label}
-                  </h1>
-                  {selectedSubject && (
-                    <span className="hidden sm:inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-accent border border-accent-border bg-accent-soft">
-                      {selectedSubject.code}
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 hidden truncate text-xs text-ink-muted sm:block">
-                  {currentNav.subtitle}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 shrink-0">
-              {/* Quick subject label when on secondary tabs */}
-              {selectedSubject && activeTab !== 'coverage' && activeTab !== 'pyqs' && subjects.length > 0 && (
+              {selectedSubject && subjects.length > 0 && activeTab !== 'pyqs' && (
                 <select
                   aria-label="Active subject"
                   value={selectedSubject.id}
@@ -487,99 +291,189 @@ export default function App() {
                     const found = subjects.find((s) => s.id === e.target.value);
                     if (found) setSelectedSubject(found);
                   }}
-                  className="folio-input tattava-select hidden md:block max-w-[200px] rounded-lg py-1.5 pl-3 font-mono text-[11px] cursor-pointer"
+                  className="folio-input tattava-select hidden sm:block max-w-[190px] rounded-full py-1.5 pl-3.5 text-xs font-medium cursor-pointer"
                 >
                   {subjects.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.code} — {s.name}
+                      {s.code} · {s.name}
                     </option>
                   ))}
                 </select>
               )}
 
-              {/* Command Palette trigger */}
+              {/* Mobile tiny chapter number chip */}
+              <span className="sm:hidden font-mono text-[11px] font-medium text-accent">
+                Ch. {currentChapter.chapter}
+              </span>
+            </div>
+
+            {/* CENTER: Interactive TATTVA LOGO BUTTON → Opens Codex Menu */}
+            <div className="justify-self-center">
+              <motion.button
+                type="button"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                aria-expanded={menuOpen}
+                aria-haspopup="dialog"
+                aria-label="Open TATTVA navigation menu"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.96 }}
+                className="group relative flex items-center gap-2.5 rounded-full px-4 sm:px-5 py-2 transition-all cursor-pointer"
+                style={{
+                  backgroundColor: menuOpen ? 'var(--accent-soft)' : 'var(--surface)',
+                  border: `1px solid ${menuOpen ? 'var(--accent)' : 'var(--border-strong)'}`,
+                  boxShadow: 'var(--shadow-card)',
+                }}
+              >
+                <span className="text-accent transition-transform duration-300 group-hover:rotate-6">
+                  <TattvaLogo size={24} />
+                </span>
+                <span className="font-serif text-lg sm:text-[21px] font-medium tracking-[0.2em] text-ink leading-none">
+                  TATTVA
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-ink-muted transition-transform duration-200 ${
+                    menuOpen ? 'rotate-180 text-accent' : ''
+                  }`}
+                />
+              </motion.button>
+            </div>
+
+            {/* RIGHT: Theme Palette Popover + Search + Account */}
+            <div className="relative flex items-center gap-2 justify-self-end">
+              <button
+                type="button"
+                onClick={() => setThemePickerOpen((prev) => !prev)}
+                aria-expanded={themePickerOpen}
+                aria-label="Switch theme"
+                className="folio-btn-ghost flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer"
+              >
+                <Palette className="h-3.5 w-3.5 text-accent" />
+                <span className="hidden lg:inline">{currentThemeMeta.name}</span>
+              </button>
+
+              <ThemePicker
+                open={themePickerOpen}
+                onClose={() => setThemePickerOpen(false)}
+                theme={theme}
+                onSelectTheme={setTheme}
+              />
+
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
-                className="folio-btn-ghost flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-xs text-ink-muted cursor-pointer"
-                aria-label="Open command palette"
+                aria-label="Open quick search"
+                className="folio-btn-ghost flex items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-xs cursor-pointer"
               >
                 <Search className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Search</span>
-                <kbd className="hidden sm:inline rounded px-1.5 py-0.5 font-mono text-[9px] text-ink-subtle border border-border">
-                  ⌘K
-                </kbd>
+                <kbd className="hidden md:inline font-mono text-[10px] text-ink-subtle">⌘K</kbd>
               </button>
-            </div>
-          </header>
 
-          {/* Main Content Area */}
-          <main className="mx-auto w-full max-w-[1440px] flex-1 px-5 py-6 md:px-8 md:py-8">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="w-full"
-              >
-                <Suspense
-                  fallback={
-                    <div className="flex flex-col items-center justify-center py-28 gap-3">
-                      <div className="h-6 w-6 rounded-full border border-border border-t-accent animate-spin" />
-                      <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-muted">
-                        Loading folio…
-                      </p>
-                    </div>
-                  }
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('workspace')}
+                  title={user.displayName || user.email}
+                  className="hidden sm:flex h-8 w-8 items-center justify-center rounded-full overflow-hidden border border-border-strong cursor-pointer"
                 >
-                  {activeTab === 'coverage' && (
-                    <CoverageTracker
-                      subjects={subjects}
-                      selectedSubject={selectedSubject}
-                      onSelectSubject={setSelectedSubject}
-                      onRefreshSubjects={fetchSubjects}
-                      accessToken={accessToken}
-                    />
+                  {user.photoURL ? (
+                    <img src={user.photoURL} alt="Account" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="font-mono text-xs font-medium text-accent">
+                      {user.email?.charAt(0).toUpperCase() || 'U'}
+                    </span>
                   )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('workspace')}
+                  className="hidden xl:inline-flex folio-btn-ghost rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer"
+                >
+                  Sync
+                </button>
+              )}
+            </div>
+          </div>
+          {authError && (
+            <p className="mt-2 text-center font-mono text-[11px] text-warn">{authError}</p>
+          )}
+        </header>
 
-                  {activeTab === 'notes' && (
-                    <NotesEngine subjects={subjects} selectedSubject={selectedSubject} />
-                  )}
+        {/* ─── FULL-WIDTH CALM EDITORIAL WORKSPACE ─── */}
+        <main className="relative z-10 mx-auto w-full max-w-[1220px] flex-1 px-4 sm:px-7 py-8 sm:py-10">
+          <Suspense
+            fallback={
+              <div className="flex flex-col items-center justify-center py-32 gap-3">
+                <div className="h-6 w-6 rounded-full border-2 border-border border-t-accent animate-spin" />
+                <p className="font-mono text-xs uppercase tracking-[0.16em] text-ink-muted">
+                  Turning page…
+                </p>
+              </div>
+            }
+          >
+            {activeTab === 'coverage' && (
+              <CoverageTracker
+                subjects={subjects}
+                selectedSubject={selectedSubject}
+                onSelectSubject={setSelectedSubject}
+                onRefreshSubjects={fetchSubjects}
+                accessToken={accessToken}
+                onNavigate={navigateTo}
+              />
+            )}
 
-                  {activeTab === 'pyqs' && (
-                    <PYQManager subjects={subjects} selectedSubject={selectedSubject} />
-                  )}
+            {activeTab === 'notes' && (
+              <NotesEngine subjects={subjects} selectedSubject={selectedSubject} />
+            )}
 
-                  {activeTab === 'flashcards' && (
-                    <FlashcardsReview subjects={subjects} selectedSubject={selectedSubject} />
-                  )}
+            {activeTab === 'pyqs' && (
+              <PYQManager subjects={subjects} selectedSubject={selectedSubject} />
+            )}
 
-                  {activeTab === 'doubt' && (
-                    <DoubtSolver subjects={subjects} selectedSubject={selectedSubject} />
-                  )}
+            {activeTab === 'flashcards' && (
+              <FlashcardsReview subjects={subjects} selectedSubject={selectedSubject} />
+            )}
 
-                  {activeTab === 'formulas' && (
-                    <FormulaSheet subjects={subjects} selectedSubject={selectedSubject} />
-                  )}
+            {activeTab === 'doubt' && (
+              <DoubtSolver subjects={subjects} selectedSubject={selectedSubject} />
+            )}
 
-                  {activeTab === 'workspace' && (
-                    <WorkspaceHub
-                      subjects={subjects}
-                      selectedSubject={selectedSubject}
-                      user={user}
-                      accessToken={accessToken}
-                      onLogin={handleLogin}
-                      onLogout={handleLogout}
-                      onRefreshSubjects={fetchSubjects}
-                    />
-                  )}
-                </Suspense>
-              </motion.div>
-            </AnimatePresence>
-          </main>
-        </div>
+            {activeTab === 'formulas' && (
+              <FormulaSheet subjects={subjects} selectedSubject={selectedSubject} />
+            )}
+
+            {activeTab === 'workspace' && (
+              <WorkspaceHub
+                subjects={subjects}
+                selectedSubject={selectedSubject}
+                user={user}
+                accessToken={accessToken}
+                onLogin={handleLogin}
+                onLogout={handleLogout}
+                onRefreshSubjects={fetchSubjects}
+              />
+            )}
+          </Suspense>
+        </main>
+
+        {/* Subtle Bottom Chapter Footer */}
+        <footer className="no-print relative z-10 mx-auto w-full max-w-[1220px] px-4 sm:px-7 pb-8 pt-2">
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 pt-5 text-xs text-ink-subtle"
+            style={{ borderTop: '1px solid var(--border)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              className="hover:text-ink transition-colors cursor-pointer"
+            >
+              Press the <strong className="font-medium text-ink-muted">TATTVA</strong> emblem anytime to open the chapter menu
+            </button>
+            <span className="font-mono text-[11px]">
+              Ch. {currentChapter.chapter} · {currentThemeMeta.name}
+            </span>
+          </div>
+        </footer>
       </div>
 
       {/* Cmd+K Command Palette */}
@@ -589,9 +483,9 @@ export default function App() {
         subjects={subjects}
         selectedSubject={selectedSubject}
         onSelectSubject={setSelectedSubject}
-        onSelectTab={handleSelectTab}
+        onSelectTab={navigateTo}
         theme={theme}
-        onToggleTheme={handleToggleTheme}
+        onSelectTheme={setTheme}
         onReplaySplash={handleReplaySplash}
       />
     </MotionConfig>
